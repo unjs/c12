@@ -206,6 +206,40 @@ describe("update config file", () => {
     const contents = await readFile(r("./.tmp/incremented.config.ts"), "utf8");
     expect(contents).toContain("config.test2++");
   });
+  it("reject a config variable written inside a conditional", async () => {
+    await writeFile(
+      r("./.tmp/conditional.config.ts"),
+      "const config = {}\nif (process.env.FOO) {\n  config.test2 = true\n}\nexport default config",
+    );
+    await expect(
+      updateConfig({
+        cwd: tmpDir,
+        configFile: "conditional.config",
+        onUpdate: (config) => {
+          config.test2 = false;
+        },
+      }),
+    ).rejects.toThrow("not a statically analyzable object");
+    const contents = await readFile(r("./.tmp/conditional.config.ts"), "utf8");
+    expect(contents).toContain("config.test2 = true");
+  });
+  it("accept a config variable when a helper shadows the name", async () => {
+    await writeFile(
+      r("./.tmp/shadowed.config.ts"),
+      "const config = { test: true }\nfunction applyDefaults(config) {\n  config.test2 = true\n  return config\n}\nexport default config",
+    );
+    await updateConfig({
+      cwd: tmpDir,
+      configFile: "shadowed.config",
+      onUpdate: (config) => {
+        config.test2 = false;
+      },
+    });
+    const contents = await readFile(r("./.tmp/shadowed.config.ts"), "utf8");
+    expect(contents).toContain("export default config");
+    expect(contents).toContain("test2: false");
+    expect(contents).toContain("config.test2 = true");
+  });
   it("reject a config that cannot be statically resolved", async () => {
     await writeFile(r("./.tmp/dynamic.config.ts"), "export default () => makeConfig()");
     await expect(

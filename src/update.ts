@@ -192,16 +192,56 @@ function findVariableInit(program: ConfigObjectNode, name: string): ConfigObject
   return init;
 }
 
+const CLASS_NODE_TYPES = new Set(["ClassDeclaration", "ClassExpression"]);
+
+const IGNORED_AST_KEYS = new Set(["loc", "range", "start", "end", "parent"]);
+
 /**
- * Detect statements that write to the config binding after its declaration
- * (`config.foo = 1`, `config = {}`, `Object.assign(config, ...)`). Editing the
- * initializer would not be the effective value in those files.
+ * Detect writes to the config binding that run after its declaration
+ * (`config.foo = 1`, `config.foo++`, `Object.assign(config, ...)`), including
+ * the ones nested in conditionals, loops or try blocks. Editing the initializer
+ * would not be the effective value in those files.
+ *
+ * Nested function bodies are scanned too (a helper may be called at module
+ * evaluation), but skipped when the function shadows the binding with a
+ * parameter of the same name. Class bodies are ignored: their fields and
+ * methods do not run at module evaluation.
  */
 function hasOverridingWrite(program: ConfigObjectNode, name: string): boolean {
-  return program.body.some(
-    (node: ConfigObjectNode) =>
-      node.type === "ExpressionStatement" && writesTo(node.expression, name),
-  );
+  return nodeWritesTo(program, name);
+}
+
+function nodeWritesTo(node: ConfigObjectNode | undefined, name: string): boolean {
+  if (!node || typeof node !== "object") {
+    return false;
+  }
+  if (Array.isArray(node)) {
+    return node.some((child) => nodeWritesTo(child, name));
+  }
+  if (typeof node.type !== "string" || CLASS_NODE_TYPES.has(node.type)) {
+    return false;
+  }
+  if (writesTo(node, name)) {
+    return true;
+  }
+  if (
+    FUNCTION_NODE_TYPES.has(node.type) &&
+    Array.isArray(node.params) &&
+    node.params.some(
+      (param: ConfigObjectNode) => param?.type === "Identifier" && param.name === name,
+    )
+  ) {
+    return false;
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (IGNORED_AST_KEYS.has(key)) {
+      continue;
+    }
+    if (nodeWritesTo(value as ConfigObjectNode, name)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function writesTo(node: ConfigObjectNode | undefined, name: string): boolean {
