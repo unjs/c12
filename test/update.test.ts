@@ -240,6 +240,71 @@ describe("update config file", () => {
     expect(contents).toContain("test2: false");
     expect(contents).toContain("config.test2 = true");
   });
+  it("accept a config variable when a default parameter shadows the name", async () => {
+    await writeFile(
+      r("./.tmp/default-param.config.ts"),
+      "const config = { test: true }\nfunction applyDefaults(config = {}) {\n  config.test2 = true\n  return config\n}\nexport default config",
+    );
+    await updateConfig({
+      cwd: tmpDir,
+      configFile: "default-param.config",
+      onUpdate: (config) => {
+        config.test2 = false;
+      },
+    });
+    const contents = await readFile(r("./.tmp/default-param.config.ts"), "utf8");
+    expect(contents).toContain("test2: false");
+    expect(contents).toContain("config.test2 = true");
+  });
+  it("accept a config variable when a local declaration shadows the name", async () => {
+    await writeFile(
+      r("./.tmp/local-binding.config.ts"),
+      "const config = { test: true }\nfunction build() {\n  const config = {}\n  config.test2 = true\n  return config\n}\nexport default config",
+    );
+    await updateConfig({
+      cwd: tmpDir,
+      configFile: "local-binding.config",
+      onUpdate: (config) => {
+        config.test2 = false;
+      },
+    });
+    const contents = await readFile(r("./.tmp/local-binding.config.ts"), "utf8");
+    expect(contents).toContain("test2: false");
+    expect(contents).toContain("config.test2 = true");
+  });
+  it("reject a config variable written in a class static block", async () => {
+    await writeFile(
+      r("./.tmp/class-static.config.ts"),
+      "const config = {}\nclass Mutator {\n  static {\n    config.test2 = true\n  }\n}\nexport default config",
+    );
+    await expect(
+      updateConfig({
+        cwd: tmpDir,
+        configFile: "class-static.config",
+        onUpdate: (config) => {
+          config.test2 = false;
+        },
+      }),
+    ).rejects.toThrow("not a statically analyzable object");
+    const contents = await readFile(r("./.tmp/class-static.config.ts"), "utf8");
+    expect(contents).toContain("config.test2 = true");
+  });
+  it("accept a config variable written only in instance class members", async () => {
+    await writeFile(
+      r("./.tmp/class-instance.config.ts"),
+      "const config = { test: true }\nclass Reader {\n  value = config.test\n  read() {\n    config.test2 = true\n    return config.test2\n  }\n}\nexport default config",
+    );
+    await updateConfig({
+      cwd: tmpDir,
+      configFile: "class-instance.config",
+      onUpdate: (config) => {
+        config.test2 = false;
+      },
+    });
+    const contents = await readFile(r("./.tmp/class-instance.config.ts"), "utf8");
+    expect(contents).toContain("test2: false");
+    expect(contents).toContain("config.test2 = true");
+  });
   it("reject a config that cannot be statically resolved", async () => {
     await writeFile(r("./.tmp/dynamic.config.ts"), "export default () => makeConfig()");
     await expect(

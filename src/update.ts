@@ -194,6 +194,12 @@ function findVariableInit(program: ConfigObjectNode, name: string): ConfigObject
 
 const CLASS_NODE_TYPES = new Set(["ClassDeclaration", "ClassExpression"]);
 
+const CLASS_FIELD_NODE_TYPES = new Set([
+  "ClassProperty",
+  "ClassPrivateProperty",
+  "PropertyDefinition",
+]);
+
 const IGNORED_AST_KEYS = new Set(["loc", "range", "start", "end", "parent"]);
 
 /**
@@ -203,9 +209,11 @@ const IGNORED_AST_KEYS = new Set(["loc", "range", "start", "end", "parent"]);
  * would not be the effective value in those files.
  *
  * Nested function bodies are scanned too (a helper may be called at module
- * evaluation), but skipped when the function shadows the binding with a
- * parameter of the same name. Class bodies are ignored: their fields and
- * methods do not run at module evaluation.
+ * evaluation), but skipped when a parameter, `var` declaration or local
+ * declaration shadows the binding. Classes only contribute their
+ * definition-time expressions: `extends`, decorators, computed keys, static
+ * blocks and static field values run when the class is evaluated, while
+ * instance fields and methods do not.
  */
 function hasOverridingWrite(program: ConfigObjectNode, name: string): boolean {
   return nodeWritesTo(program, name);
@@ -218,18 +226,21 @@ function nodeWritesTo(node: ConfigObjectNode | undefined, name: string): boolean
   if (Array.isArray(node)) {
     return node.some((child) => nodeWritesTo(child, name));
   }
-  if (typeof node.type !== "string" || CLASS_NODE_TYPES.has(node.type)) {
+  if (typeof node.type !== "string") {
     return false;
   }
   if (writesTo(node, name)) {
     return true;
   }
+  if (CLASS_NODE_TYPES.has(node.type)) {
+    return classDefinitionWritesTo(node, name);
+  }
+  if (FUNCTION_NODE_TYPES.has(node.type) && functionBindsName(node, name)) {
+    return false;
+  }
   if (
-    FUNCTION_NODE_TYPES.has(node.type) &&
-    Array.isArray(node.params) &&
-    node.params.some(
-      (param: ConfigObjectNode) => param?.type === "Identifier" && param.name === name,
-    )
+    (node.type === "BlockStatement" || node.type === "StaticBlock") &&
+    blockDeclaresName(node.body, name)
   ) {
     return false;
   }
@@ -242,6 +253,136 @@ function nodeWritesTo(node: ConfigObjectNode | undefined, name: string): boolean
     }
   }
   return false;
+}
+
+function classDefinitionWritesTo(node: ConfigObjectNode, name: string): boolean {
+  if (nodeWritesTo(node.superClass, name)) {
+    return true;
+  }
+  for (const element of node.body?.body ?? []) {
+    if (nodeWritesTo(element.decorators, name)) {
+      return true;
+    }
+    if (element.computed && nodeWritesTo(element.key, name)) {
+      return true;
+    }
+    if (element.type === "StaticBlock") {
+      if (!blockDeclaresName(element.body, name) && nodeWritesTo(element.body, name)) {
+        return true;
+      }
+      continue;
+    }
+    if (
+      CLASS_FIELD_NODE_TYPES.has(element.type) &&
+      element.static &&
+      nodeWritesTo(element.value, name)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * A function scope shadows the binding through its parameters or through a
+ * `var` declaration, both of which are visible across the whole body.
+ */
+function functionBindsName(fn: ConfigObjectNode, name: string): boolean {
+  if ((fn.params ?? []).some((param: ConfigObjectNode) => patternBindsName(param, name))) {
+    return true;
+  }
+  return containsVarDeclaration(fn.body, name);
+}
+
+function containsVarDeclaration(node: ConfigObjectNode | undefined, name: string): boolean {
+  if (!node || typeof node !== "object") {
+    return false;
+  }
+  if (Array.isArray(node)) {
+    return node.some((child) => containsVarDeclaration(child, name));
+  }
+  if (typeof node.type !== "string") {
+    return false;
+  }
+  if (FUNCTION_NODE_TYPES.has(node.type) || CLASS_NODE_TYPES.has(node.type)) {
+    return false;
+  }
+  if (node.type === "VariableDeclaration" && node.kind === "var") {
+    return node.declarations.some((declarator: ConfigObjectNode) =>
+      patternBindsName(declarator.id, name),
+    );
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (IGNORED_AST_KEYS.has(key)) {
+      continue;
+    }
+    if (containsVarDeclaration(value as ConfigObjectNode, name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Declarations directly in a block create a new lexical scope for that block,
+ * so writes to the same name inside it target the local binding.
+ */
+function blockDeclaresName(statements: ConfigObjectNode[] | undefined, name: string): boolean {
+  for (const statement of statements ?? []) {
+    if (statement.type === "VariableDeclaration") {
+      if (
+        statement.declarations.some((declarator: ConfigObjectNode) =>
+          patternBindsName(declarator.id, name),
+        )
+      ) {
+        return true;
+      }
+      continue;
+    }
+    if (
+      (statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") &&
+      statement.id?.name === name
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Collect the names bound by a parameter or variable pattern. */
+function patternBindsName(pattern: ConfigObjectNode | undefined, name: string): boolean {
+  if (!pattern || typeof pattern !== "object") {
+    return false;
+  }
+  switch (pattern.type) {
+    case "Identifier": {
+      return pattern.name === name;
+    }
+    case "AssignmentPattern": {
+      return patternBindsName(pattern.left, name);
+    }
+    case "RestElement": {
+      return patternBindsName(pattern.argument, name);
+    }
+    case "ArrayPattern": {
+      return (pattern.elements ?? []).some((element: ConfigObjectNode) =>
+        patternBindsName(element, name),
+      );
+    }
+    case "ObjectPattern": {
+      return (pattern.properties ?? []).some((property: ConfigObjectNode) =>
+        property.type === "RestElement"
+          ? patternBindsName(property.argument, name)
+          : patternBindsName(property.value, name),
+      );
+    }
+    case "TSParameterProperty": {
+      return patternBindsName(pattern.parameter, name);
+    }
+    default: {
+      return false;
+    }
+  }
 }
 
 function writesTo(node: ConfigObjectNode | undefined, name: string): boolean {
