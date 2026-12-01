@@ -251,7 +251,7 @@ function nodeWritesTo(node: ConfigObjectNode | undefined, name: string): boolean
   if (node.type === "CatchClause" && patternBindsName(node.param, name)) {
     return false;
   }
-  if (node.type === "StaticBlock" && blockDeclaresName(node.body, name, true)) {
+  if (node.type === "StaticBlock" && staticBlockDeclaresName(node.body, name)) {
     return false;
   }
   if (node.type === "BlockStatement" && blockDeclaresName(node.body, name)) {
@@ -280,7 +280,7 @@ function classDefinitionWritesTo(node: ConfigObjectNode, name: string): boolean 
       return true;
     }
     if (element.type === "StaticBlock") {
-      if (!blockDeclaresName(element.body, name, true) && nodeWritesTo(element.body, name)) {
+      if (!staticBlockDeclaresName(element.body, name) && nodeWritesTo(element.body, name)) {
         return true;
       }
       continue;
@@ -421,6 +421,22 @@ function blockDeclaresName(
     }
   }
   return false;
+}
+
+/**
+ * A static block is a variable scope of its own, and a `var` declaration
+ * belongs to it wherever it appears inside the block, including nested blocks.
+ * `let`, `const`, `function` and `class` declarations only shadow from their
+ * own block, so nested ones are left to the generic traversal.
+ */
+function staticBlockDeclaresName(
+  statements: ConfigObjectNode[] | undefined,
+  name: string,
+): boolean {
+  if (blockDeclaresName(statements, name, true)) {
+    return true;
+  }
+  return containsVarDeclaration({ type: "BlockStatement", body: statements }, name);
 }
 
 /** Collect the names bound by a parameter or variable pattern. */

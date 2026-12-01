@@ -388,6 +388,22 @@ describe("update config file", () => {
     expect(contents).toContain("test2: false");
     expect(contents).toContain("config.test2 = true");
   });
+  it("accept a config variable shadowed by a var declaration in a nested static block", async () => {
+    await writeFile(
+      r("./.tmp/static-block-nested-var.config.ts"),
+      "const config = { test: true }\nclass Helper {\n  static {\n    {\n      var config = {}\n      config.test2 = true\n    }\n  }\n}\nexport default config",
+    );
+    await updateConfig({
+      cwd: tmpDir,
+      configFile: "static-block-nested-var.config",
+      onUpdate: (config) => {
+        config.test2 = false;
+      },
+    });
+    const contents = await readFile(r("./.tmp/static-block-nested-var.config.ts"), "utf8");
+    expect(contents).toContain("test2: false");
+    expect(contents).toContain("config.test2 = true");
+  });
   it("accept a config variable when a helper assigns a var loop binding", async () => {
     await writeFile(
       r("./.tmp/var-loop-local.config.ts"),
