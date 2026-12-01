@@ -194,6 +194,8 @@ function findVariableInit(program: ConfigObjectNode, name: string): ConfigObject
 
 const CLASS_NODE_TYPES = new Set(["ClassDeclaration", "ClassExpression"]);
 
+const LOOP_NODE_TYPES = new Set(["ForStatement", "ForInStatement", "ForOfStatement"]);
+
 const CLASS_FIELD_NODE_TYPES = new Set([
   "ClassProperty",
   "ClassPrivateProperty",
@@ -210,7 +212,9 @@ const IGNORED_AST_KEYS = new Set(["loc", "range", "start", "end", "parent"]);
  *
  * Nested function bodies are scanned too (a helper may be called at module
  * evaluation), but skipped when a parameter, `var` declaration or local
- * declaration shadows the binding. Classes only contribute their
+ * declaration shadows the binding. Parameter defaults are evaluated before a
+ * body-level `var` comes into scope, so they are still scanned. Loop heads and
+ * catch parameters bind their own scope as well. Classes only contribute their
  * definition-time expressions: `extends`, decorators, computed keys, static
  * blocks and static field values run when the class is evaluated, while
  * instance fields and methods do not.
@@ -235,7 +239,16 @@ function nodeWritesTo(node: ConfigObjectNode | undefined, name: string): boolean
   if (CLASS_NODE_TYPES.has(node.type)) {
     return classDefinitionWritesTo(node, name);
   }
-  if (FUNCTION_NODE_TYPES.has(node.type) && functionBindsName(node, name)) {
+  if (FUNCTION_NODE_TYPES.has(node.type)) {
+    return functionWritesTo(node, name);
+  }
+  if (LOOP_NODE_TYPES.has(node.type)) {
+    const writes = loopWritesTo(node, name);
+    if (writes !== undefined) {
+      return writes;
+    }
+  }
+  if (node.type === "CatchClause" && patternBindsName(node.param, name)) {
     return false;
   }
   if (
@@ -286,12 +299,55 @@ function classDefinitionWritesTo(node: ConfigObjectNode, name: string): boolean 
 /**
  * A function scope shadows the binding through its parameters or through a
  * `var` declaration, both of which are visible across the whole body.
+ *
+ * Parameter defaults are the exception: they are evaluated in an intermediate
+ * scope that cannot see `var` declarations from the body, so a body-level
+ * `var` shadows only the body and the defaults still write to the outer
+ * binding. A parameter that binds the name shadows the defaults as well.
  */
-function functionBindsName(fn: ConfigObjectNode, name: string): boolean {
-  if ((fn.params ?? []).some((param: ConfigObjectNode) => patternBindsName(param, name))) {
+function functionWritesTo(fn: ConfigObjectNode, name: string): boolean {
+  const params: ConfigObjectNode[] = fn.params ?? [];
+  if (params.some((param) => patternBindsName(param, name))) {
+    return false;
+  }
+  if (params.some((param) => nodeWritesTo(param, name))) {
     return true;
   }
-  return containsVarDeclaration(fn.body, name);
+  if (containsVarDeclaration(fn.body, name)) {
+    return false;
+  }
+  return nodeWritesTo(fn.body, name);
+}
+
+/**
+ * A loop head declaration creates a fresh scope for the rest of the loop.
+ * `undefined` means the loop does not shadow the binding and the generic
+ * traversal should continue.
+ */
+function loopWritesTo(loop: ConfigObjectNode, name: string): boolean | undefined {
+  if (loop.type === "ForStatement") {
+    // `for (let config = ...; ...)` binds the name for init, test, update and body.
+    return declarationBindsName(loop.init, name) ? false : undefined;
+  }
+  if (isBindingTarget(loop.left, name)) {
+    // `for (config of list)` assigns every item to the existing binding.
+    return true;
+  }
+  if (!declarationBindsName(loop.left, name)) {
+    return undefined;
+  }
+  // `for (const config of ...)`: the iterated expression still evaluates in the
+  // outer scope, while the body writes to the loop binding.
+  return nodeWritesTo(loop.right, name);
+}
+
+function declarationBindsName(node: ConfigObjectNode | undefined, name: string): boolean {
+  return (
+    node?.type === "VariableDeclaration" &&
+    (node.declarations ?? []).some((declarator: ConfigObjectNode) =>
+      patternBindsName(declarator.id, name),
+    )
+  );
 }
 
 function containsVarDeclaration(node: ConfigObjectNode | undefined, name: string): boolean {

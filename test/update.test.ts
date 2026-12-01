@@ -305,6 +305,55 @@ describe("update config file", () => {
     expect(contents).toContain("test2: false");
     expect(contents).toContain("config.test2 = true");
   });
+  it("reject a config variable written in a parameter default of a function that declares it", async () => {
+    await writeFile(
+      r("./.tmp/param-default.config.ts"),
+      "const config = { test2: false }\nfunction helper(x = (config.test2 = true)) {\n  var config\n}\nhelper()\nexport default config",
+    );
+    await expect(
+      updateConfig({
+        cwd: tmpDir,
+        configFile: "param-default.config",
+        onUpdate: (config) => {
+          config.test2 = false;
+        },
+      }),
+    ).rejects.toThrow("not a statically analyzable object");
+    const contents = await readFile(r("./.tmp/param-default.config.ts"), "utf8");
+    expect(contents).toContain("config.test2 = true");
+  });
+  it("accept a config variable written inside a loop that shadows it", async () => {
+    await writeFile(
+      r("./.tmp/loop-binding.config.ts"),
+      "const config = { test: true }\nfor (const config of [{}]) {\n  config.test2 = true\n}\nexport default config",
+    );
+    await updateConfig({
+      cwd: tmpDir,
+      configFile: "loop-binding.config",
+      onUpdate: (config) => {
+        config.test2 = false;
+      },
+    });
+    const contents = await readFile(r("./.tmp/loop-binding.config.ts"), "utf8");
+    expect(contents).toContain("test2: false");
+    expect(contents).toContain("config.test2 = true");
+  });
+  it("accept a config variable written inside a catch parameter scope", async () => {
+    await writeFile(
+      r("./.tmp/catch-binding.config.ts"),
+      "const config = { test: true }\ntry {\n  throw {}\n} catch (config) {\n  config.test2 = true\n}\nexport default config",
+    );
+    await updateConfig({
+      cwd: tmpDir,
+      configFile: "catch-binding.config",
+      onUpdate: (config) => {
+        config.test2 = false;
+      },
+    });
+    const contents = await readFile(r("./.tmp/catch-binding.config.ts"), "utf8");
+    expect(contents).toContain("test2: false");
+    expect(contents).toContain("config.test2 = true");
+  });
   it("reject a config that cannot be statically resolved", async () => {
     await writeFile(r("./.tmp/dynamic.config.ts"), "export default () => makeConfig()");
     await expect(
