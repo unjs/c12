@@ -320,20 +320,26 @@ function functionWritesTo(fn: ConfigObjectNode, name: string): boolean {
 }
 
 /**
- * A loop head declaration creates a fresh scope for the rest of the loop.
- * `undefined` means the loop does not shadow the binding and the generic
+ * A loop head declaration creates a fresh scope for the rest of the loop, but
+ * only for `let` and `const`. A `var` declaration belongs to the enclosing
+ * function or module, so the loop assigns to that binding.
+ * `undefined` means the loop does not declare the name and the generic
  * traversal should continue.
  */
 function loopWritesTo(loop: ConfigObjectNode, name: string): boolean | undefined {
+  const head = loop.type === "ForStatement" ? loop.init : loop.left;
+  const kind = declarationKind(head, name);
+  if (kind === "var") {
+    return true;
+  }
   if (loop.type === "ForStatement") {
-    // `for (let config = ...; ...)` binds the name for init, test, update and body.
-    return declarationBindsName(loop.init, name) ? false : undefined;
+    return kind ? false : undefined;
   }
   if (isBindingTarget(loop.left, name)) {
     // `for (config of list)` assigns every item to the existing binding.
     return true;
   }
-  if (!declarationBindsName(loop.left, name)) {
+  if (!kind) {
     return undefined;
   }
   // `for (const config of ...)`: the iterated expression still evaluates in the
@@ -341,13 +347,16 @@ function loopWritesTo(loop: ConfigObjectNode, name: string): boolean | undefined
   return nodeWritesTo(loop.right, name);
 }
 
-function declarationBindsName(node: ConfigObjectNode | undefined, name: string): boolean {
-  return (
+function declarationKind(node: ConfigObjectNode | undefined, name: string): string | undefined {
+  if (
     node?.type === "VariableDeclaration" &&
     (node.declarations ?? []).some((declarator: ConfigObjectNode) =>
       patternBindsName(declarator.id, name),
     )
-  );
+  ) {
+    return node.kind;
+  }
+  return undefined;
 }
 
 function containsVarDeclaration(node: ConfigObjectNode | undefined, name: string): boolean {

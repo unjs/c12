@@ -338,6 +338,39 @@ describe("update config file", () => {
     expect(contents).toContain("test2: false");
     expect(contents).toContain("config.test2 = true");
   });
+  it("reject a config variable assigned by a var loop binding", async () => {
+    await writeFile(
+      r("./.tmp/var-loop.config.ts"),
+      "var config = { test2: false }\nfor (var config of [{ test2: true }]) {\n}\nexport default config",
+    );
+    await expect(
+      updateConfig({
+        cwd: tmpDir,
+        configFile: "var-loop.config",
+        onUpdate: (config) => {
+          config.test2 = false;
+        },
+      }),
+    ).rejects.toThrow("not a statically analyzable object");
+    const contents = await readFile(r("./.tmp/var-loop.config.ts"), "utf8");
+    expect(contents).toContain("for (var config of");
+  });
+  it("accept a config variable when a helper assigns a var loop binding", async () => {
+    await writeFile(
+      r("./.tmp/var-loop-local.config.ts"),
+      "const config = { test: true }\nfunction build() {\n  for (var config of [{}]) {\n    config.test2 = true\n  }\n  return config\n}\nexport default config",
+    );
+    await updateConfig({
+      cwd: tmpDir,
+      configFile: "var-loop-local.config",
+      onUpdate: (config) => {
+        config.test2 = false;
+      },
+    });
+    const contents = await readFile(r("./.tmp/var-loop-local.config.ts"), "utf8");
+    expect(contents).toContain("test2: false");
+    expect(contents).toContain("config.test2 = true");
+  });
   it("accept a config variable written inside a catch parameter scope", async () => {
     await writeFile(
       r("./.tmp/catch-binding.config.ts"),
