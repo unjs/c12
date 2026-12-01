@@ -355,6 +355,39 @@ describe("update config file", () => {
     const contents = await readFile(r("./.tmp/var-loop.config.ts"), "utf8");
     expect(contents).toContain("for (var config of");
   });
+  it("reject a config variable hoisted by a var declaration in a block", async () => {
+    await writeFile(
+      r("./.tmp/block-var-loop.config.ts"),
+      "var config = { test2: false }\n{\n  var config\n  for (var config of [{ test2: true }]) {\n  }\n}\nexport default config",
+    );
+    await expect(
+      updateConfig({
+        cwd: tmpDir,
+        configFile: "block-var-loop.config",
+        onUpdate: (config) => {
+          config.test2 = false;
+        },
+      }),
+    ).rejects.toThrow("not a statically analyzable object");
+    const contents = await readFile(r("./.tmp/block-var-loop.config.ts"), "utf8");
+    expect(contents).toContain("for (var config of");
+  });
+  it("accept a config variable shadowed by a var declaration in a static block", async () => {
+    await writeFile(
+      r("./.tmp/static-block-var.config.ts"),
+      "const config = { test: true }\nclass Helper {\n  static {\n    var config = {}\n    config.test2 = true\n  }\n}\nexport default config",
+    );
+    await updateConfig({
+      cwd: tmpDir,
+      configFile: "static-block-var.config",
+      onUpdate: (config) => {
+        config.test2 = false;
+      },
+    });
+    const contents = await readFile(r("./.tmp/static-block-var.config.ts"), "utf8");
+    expect(contents).toContain("test2: false");
+    expect(contents).toContain("config.test2 = true");
+  });
   it("accept a config variable when a helper assigns a var loop binding", async () => {
     await writeFile(
       r("./.tmp/var-loop-local.config.ts"),

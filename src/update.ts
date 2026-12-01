@@ -251,10 +251,10 @@ function nodeWritesTo(node: ConfigObjectNode | undefined, name: string): boolean
   if (node.type === "CatchClause" && patternBindsName(node.param, name)) {
     return false;
   }
-  if (
-    (node.type === "BlockStatement" || node.type === "StaticBlock") &&
-    blockDeclaresName(node.body, name)
-  ) {
+  if (node.type === "StaticBlock" && blockDeclaresName(node.body, name, true)) {
+    return false;
+  }
+  if (node.type === "BlockStatement" && blockDeclaresName(node.body, name)) {
     return false;
   }
   for (const [key, value] of Object.entries(node)) {
@@ -280,7 +280,7 @@ function classDefinitionWritesTo(node: ConfigObjectNode, name: string): boolean 
       return true;
     }
     if (element.type === "StaticBlock") {
-      if (!blockDeclaresName(element.body, name) && nodeWritesTo(element.body, name)) {
+      if (!blockDeclaresName(element.body, name, true) && nodeWritesTo(element.body, name)) {
         return true;
       }
       continue;
@@ -389,13 +389,22 @@ function containsVarDeclaration(node: ConfigObjectNode | undefined, name: string
 }
 
 /**
- * Declarations directly in a block create a new lexical scope for that block,
- * so writes to the same name inside it target the local binding.
+ * Declarations directly in a block create a new scope for that block, so writes
+ * to the same name inside it target the local binding.
+ *
+ * `var` only belongs to the block when the block is a static block, which is a
+ * variable scope of its own. In an ordinary block a `var` declaration hoists to
+ * the enclosing function or module, so it does not shadow the binding.
  */
-function blockDeclaresName(statements: ConfigObjectNode[] | undefined, name: string): boolean {
+function blockDeclaresName(
+  statements: ConfigObjectNode[] | undefined,
+  name: string,
+  varScoped = false,
+): boolean {
   for (const statement of statements ?? []) {
     if (statement.type === "VariableDeclaration") {
       if (
+        (varScoped || statement.kind !== "var") &&
         statement.declarations.some((declarator: ConfigObjectNode) =>
           patternBindsName(declarator.id, name),
         )
