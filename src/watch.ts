@@ -50,23 +50,41 @@ export async function watchConfig<
   let config = await loadConfig<T, MT>(options);
 
   const configName = options.name || "config";
-  const configFileName =
+  const defaultConfigFileName = options.name === "config" ? "config" : `${options.name}.config`;
+  const mainConfigFileName =
+    options.configFile === false ? undefined : (options.configFile ?? defaultConfigFileName);
+  const layerConfigFileName =
     options.configFile === false
-      ? undefined
-      : (options.configFile ?? (options.name === "config" ? "config" : `${options.name}.config`));
+      ? defaultConfigFileName
+      : (options.configFile ?? defaultConfigFileName);
+  const watchEntries = [
+    // Always include root cwd so config files created later are detected
+    ...(mainConfigFileName === undefined
+      ? []
+      : [
+          {
+            cwd: config.cwd,
+            source: undefined,
+            configFile: undefined,
+            _fileName: mainConfigFileName,
+          },
+        ]),
+    ...(config.layers || []).map((l) => ({
+      ...l,
+      _fileName: layerConfigFileName,
+    })),
+  ];
   const watchingFiles = [
     ...new Set(
-      // Always include root cwd so config files created later are detected
-      [{ cwd: config.cwd, source: undefined }, ...(config.layers || [])]
+      watchEntries
         .filter((l) => l.cwd)
         .flatMap((l) => [
-          ...(configFileName === undefined
-            ? []
-            : SUPPORTED_EXTENSIONS.flatMap((ext) => [
-                resolve(l.cwd!, configFileName + ext),
-                resolve(l.cwd!, ".config", configFileName + ext),
-                resolve(l.cwd!, ".config", configFileName.replace(/\.config$/, "") + ext),
-              ])),
+          ...SUPPORTED_EXTENSIONS.flatMap((ext) => [
+            resolve(l.cwd!, l._fileName + ext),
+            resolve(l.cwd!, ".config", l._fileName + ext),
+            resolve(l.cwd!, ".config", l._fileName.replace(/\.config$/, "") + ext),
+          ]),
+          l.configFile && resolve(l.cwd!, l.configFile),
           l.source && resolve(l.cwd!, l.source),
           // TODO: Support watching rc from home and workspace
           options.rcFile &&
