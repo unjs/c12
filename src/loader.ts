@@ -398,7 +398,8 @@ async function resolveConfig<
   const isDir = _isDirectory(resolvedPath) ?? (!ext || ext === basename(source)); /* #71 */
   const cwd = resolve(options.cwd!, isDir ? source : dirname(source));
   if (isDir) {
-    source = options.configFile!;
+    source =
+      options.configFile || (options.name === "config" ? "config" : `${options.name}.config`);
   }
   const res: ResolvedConfig<T, MT> = {
     config: undefined as unknown as T,

@@ -950,4 +950,18 @@ describe("loader", () => {
     expect(res.configFile).toBeUndefined();
     expect(res.config).toEqual({ fromDefault: true });
   });
+
+  it("resolves directory extends when configFile is false", async () => {
+    const res = await loadConfig<Record<string, any>>({
+      cwd: r("./fixture"),
+      name: "test",
+      configFile: false,
+      rcFile: false,
+      packageJson: false,
+      defaultConfig: { fromDefault: true, extends: ["./theme"] },
+    });
+    expect(res.configFile).toBeUndefined();
+    expect(res.config?.fromDefault).toBe(true);
+    expect(res.config?.colors?.primary).toBe("theme_primary");
+  });
 });

@@ -212,4 +212,21 @@ describe("watchConfig", () => {
     expect(config.config.foo).toBe(1);
     expect(events).toEqual([]);
   });
+
+  it("ignores main config files when configFile is false", async () => {
+    await writeFile(r("test.config.json"), JSON.stringify({ foo: 1 }));
+    const onUpdate = vi.fn();
+    watcher = await watchConfig({
+      cwd: tmpDir,
+      name: "test",
+      configFile: false,
+      rcFile: false,
+      packageJson: false,
+      defaultConfig: { foo: 0 },
+      debounce: 10,
+      onUpdate,
+    });
+    expect(watcher.config.foo).toBe(0);
+    expect(watcher.watchingFiles).not.toContain(r("test.config.json"));
+  });
 });
