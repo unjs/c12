@@ -938,4 +938,16 @@ describe("loader", () => {
       expect(Object.keys(input!).some((key) => key.startsWith("$"))).toBe(false);
     });
   });
+
+  it("skips main config file when configFile is false", async () => {
+    const res = await loadConfig({
+      cwd: r("./fixture"),
+      configFile: false,
+      rcFile: false,
+      packageJson: false,
+      defaultConfig: { fromDefault: true },
+    });
+    expect(res.configFile).toBeUndefined();
+    expect(res.config).toEqual({ fromDefault: true });
+  });
 });
