@@ -83,7 +83,7 @@ export async function loadConfig<
   const r: ResolvedConfig<T, MT> = {
     config: {} as any,
     cwd: options.cwd,
-    configFile: resolve(options.cwd, options.configFile),
+    configFile: options.configFile ? resolve(options.cwd, options.configFile) : undefined,
     layers: [],
     _configFile: undefined,
   };
@@ -110,16 +110,18 @@ export async function loadConfig<
 
   // Load main config file
   const seen = options.extend && options.extend.dedupe !== false ? new Set<string>() : undefined;
-  // `seen` is empty here, so the main config can never be a duplicate
-  const _mainConfig = (await resolveConfig(".", options, {}, seen)) as ResolvedConfig<T, MT>;
-  if (_mainConfig.configFile) {
-    rawConfigs.main = _mainConfig.config;
-    r.configFile = _mainConfig.configFile;
-    r._configFile = _mainConfig._configFile;
-  }
+  if (options.configFile) {
+    // `seen` is empty here, so the main config can never be a duplicate
+    const _mainConfig = (await resolveConfig(".", options, {}, seen)) as ResolvedConfig<T, MT>;
+    if (_mainConfig.configFile) {
+      rawConfigs.main = _mainConfig.config;
+      r.configFile = _mainConfig.configFile;
+      r._configFile = _mainConfig._configFile;
+    }
 
-  if (_mainConfig.meta) {
-    r.meta = _mainConfig.meta;
+    if (_mainConfig.meta) {
+      r.meta = _mainConfig.meta;
+    }
   }
 
   // Load rc files
@@ -193,7 +195,7 @@ export async function loadConfig<
       configFile: undefined,
       cwd: undefined,
     },
-    { config: configs.main, configFile: options.configFile, cwd: options.cwd },
+    { config: configs.main, configFile: options.configFile || undefined, cwd: options.cwd },
     configs.rc && { config: configs.rc, configFile: options.rcFile },
     configs.packageJson && {
       config: configs.packageJson,
