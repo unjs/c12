@@ -66,7 +66,7 @@ export async function loadConfig<
 
 export async function loadConfigWithOptions<T extends UserInputConfig, MT extends ConfigLayerMeta>({
   options,
-  appName,
+  packageJsonKey,
 }: ReturnType<typeof normalizeLoadOptions<T, MT>>): Promise<ResolvedConfig<T, MT>> {
   // Custom merger
   const _merger = options.merger || defu;
@@ -139,7 +139,7 @@ export async function loadConfigWithOptions<T extends UserInputConfig, MT extend
     const keys = (
       Array.isArray(options.packageJson)
         ? options.packageJson
-        : [typeof options.packageJson === "string" ? options.packageJson : appName]
+        : [typeof options.packageJson === "string" ? options.packageJson : packageJsonKey]
     ).filter((t) => t && typeof t === "string");
     const { readPackageJSON } = await import("pkg-types");
     const pkgJsonFile = await readPackageJSON(options.cwd).catch(() => {});
@@ -494,16 +494,20 @@ export function normalizeLoadOptions<T extends UserInputConfig, MT extends Confi
   options: LoadConfigOptions<T, MT>,
 ) {
   const name = options.name || "config";
-  const appName = process.env[`${name.toUpperCase().replace(/\W/g, "_")}_APPNAME`] || name;
+  const appNameVar = `${name.toUpperCase().replace(/\W/g, "_")}_APPNAME`;
+  const appName = process.env[appNameVar] || name;
+  const configName = process.env[`${appNameVar}_CONFIG`] || appName;
+  const packageJsonKey = process.env[`${appNameVar}_PACKAGE`] || appName;
   return {
-    appName,
+    packageJsonKey,
     options: {
       ...options,
       cwd: resolve(process.cwd(), options.cwd || "."),
       name,
       envName: options.envName ?? process.env.NODE_ENV,
-      configFile: options.configFile ?? (appName === "config" ? "config" : `${appName}.config`),
-      rcFile: options.rcFile ?? `.${appName}rc`,
+      configFile:
+        options.configFile ?? (configName === "config" ? "config" : `${configName}.config`),
+      rcFile: options.rcFile ?? `.${configName}rc`,
       extend:
         options.extend === false
           ? false

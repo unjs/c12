@@ -104,6 +104,8 @@ describe("global rc", () => {
     const options = { cwd, name: "my-app", globalRc: true, packageJson: true };
 
     vi.stubEnv("MY_APP_APPNAME", undefined);
+    vi.stubEnv("MY_APP_APPNAME_CONFIG", undefined);
+    vi.stubEnv("MY_APP_APPNAME_PACKAGE", undefined);
     expect((await loadConfig(options)).config).toEqual({
       main: "default",
       rc: "default",
@@ -116,7 +118,31 @@ describe("global rc", () => {
     expect(config).toEqual({ main: "alternate", rc: "alternate", pkg: "alternate" });
     expect(options).toEqual({ cwd, name: "my-app", globalRc: true, packageJson: true });
 
+    vi.stubEnv("MY_APP_APPNAME_CONFIG", "my-app");
+    expect((await loadConfig(options)).config).toEqual({
+      main: "default",
+      rc: "default",
+      pkg: "alternate",
+    });
+
+    vi.stubEnv("MY_APP_APPNAME_CONFIG", "");
+    vi.stubEnv("MY_APP_APPNAME_PACKAGE", "my-app");
+    expect((await loadConfig(options)).config).toEqual({
+      main: "alternate",
+      rc: "alternate",
+      pkg: "default",
+    });
+
     vi.stubEnv("MY_APP_APPNAME", "");
+    vi.stubEnv("MY_APP_APPNAME_PACKAGE", "");
+    vi.stubEnv("MY_APP_APPNAME_CONFIG", "my-app-next");
+    expect((await loadConfig(options)).config).toEqual({
+      main: "alternate",
+      rc: "alternate",
+      pkg: "default",
+    });
+
+    vi.stubEnv("MY_APP_APPNAME_CONFIG", "");
     expect((await loadConfig(options)).config).toEqual({
       main: "default",
       rc: "default",
@@ -126,6 +152,8 @@ describe("global rc", () => {
 
   it("gives explicit configFile, rcFile, and packageJson options priority over APPNAME", async () => {
     vi.stubEnv("TEST_APPNAME", "alternate");
+    vi.stubEnv("TEST_APPNAME_CONFIG", "alternate");
+    vi.stubEnv("TEST_APPNAME_PACKAGE", "alternate");
     await Promise.all([
       writeFile(resolve(cwd, "explicit.json"), '{"main":"explicit"}'),
       writeFile(resolve(cwd, ".explicitrc"), "rc=explicit\n"),

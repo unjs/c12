@@ -50,7 +50,8 @@ describe("watchConfig", () => {
   });
 
   it("watches and reloads the config set selected by APPNAME at startup", async () => {
-    vi.stubEnv("TEST_APPNAME", "alternate");
+    vi.stubEnv("TEST_APPNAME", "shared");
+    vi.stubEnv("TEST_APPNAME_CONFIG", "alternate");
     await writeFile(r(".alternaterc"), "fromRc=1\n");
     const config = await setup();
     expect(config.config.fromRc).toBe(1);
@@ -58,7 +59,7 @@ describe("watchConfig", () => {
     expect(config.watchingFiles).toContain(r("alternate.config.json"));
     expect(config.watchingFiles).not.toContain(r("test.config.json"));
 
-    vi.stubEnv("TEST_APPNAME", "");
+    vi.stubEnv("TEST_APPNAME_CONFIG", "");
     await writeFile(r(".alternaterc"), "fromRc=2\n");
     await vi.waitFor(() => expect(config.config.fromRc).toBe(2));
     await writeFile(r("alternate.config.json"), '{"fromMain":true}');

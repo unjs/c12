@@ -39,7 +39,7 @@ Two build entry points: `./dist/index.mjs` (main) and `./dist/update.mjs` (updat
 - **Lazy loading** — Optional deps (`giget`, `jiti`, `dotenv`, `magicast`) imported on demand
 - **Deep merge** via `defu` — Layers are merged bottom-up with `defu`
 - **Environment overrides** — `$test`, `$development`, `$production` keys auto-applied based on env
-- **Alternate config sets** — `<NAME>_APPNAME` changes the derived config and RC filenames and the implicit `package.json` key. The watcher uses the same selection for its lifetime.
+- **Alternate config sets** — `<NAME>_APPNAME` changes the derived config and RC filenames and the implicit `package.json` key. `<NAME>_APPNAME_CONFIG` overrides the file selection; `<NAME>_APPNAME_PACKAGE` overrides the package key. The watcher uses the same selections for its lifetime.
 - **Remote extends** — Config can extend from GitHub/GitLab/npm via `giget`
 - **Layer dedupe** — Each extended layer is loaded once per `loadConfig` call (first occurrence wins), keyed by config file real path, giget source string, or resolver `configFile`/`cwd`; opt out with `extend: { dedupe: false }`
 - **Dynamic config** — Supports `export default (ctx) => ({ ... })` functions

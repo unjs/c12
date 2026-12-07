@@ -106,11 +106,18 @@ Set `<NAME>_APPNAME` to run the same app with a different config profile. For `n
 
 - `my-app-next.config` instead of `my-app.config`
 - `.my-app-nextrc` instead of `.my-apprc`
-- The `my-app-next` field instead of `my-app` when `packageJson: true`
+- The `my-app-next` key in `package.json` instead of `my-app` when `packageJson: true`
+
+Switch the sources independently when you only want to try part of a profile:
+
+- `MY_APP_APPNAME_CONFIG=my-app-next` selects the alternate config and RC files.
+- `MY_APP_APPNAME_PACKAGE=my-app-next` selects the alternate `package.json` key.
+
+Each source uses its specific variable first, then the shared `<NAME>_APPNAME`, then `name`. For example, set only `MY_APP_APPNAME_CONFIG=my-app-next` to try the alternate files while keeping the `my-app` key in `package.json`.
 
 You can test a new config alongside your usual one without spinning up a container, or run the same container image with a different profile per instance. c12 selects the config; the container runtime provides process and filesystem isolation. The idea comes from Neovim's [`NVIM_APPNAME`](https://neovim.io/doc/user/starting.html#%24NVIM_APPNAME) and its [discussion of isolated configuration profiles](https://github.com/neovim/neovim/issues/21691).
 
-The environment variable name uppercases `name` and replaces characters other than ASCII letters, digits, and underscores with `_`. An unset or empty value leaves the defaults as-is. Explicit filenames, explicit `packageJson` keys, and options that disable a source take precedence. `watchConfig` uses the name selected when the watcher starts.
+The variable prefix uppercases `name` and replaces characters other than ASCII letters, digits, and underscores with `_`. Unset and empty values are skipped. Explicit filenames, explicit `packageJson` keys, and options that disable a source take precedence. `watchConfig` uses the selections made when the watcher starts.
 
 ### `configFile`
 
