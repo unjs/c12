@@ -232,4 +232,18 @@ describe("watchConfig", () => {
     expect(watcher.watchingFiles).not.toContain(r("test.config.json"));
     expect(watcher.watchingFiles).toContain(r("theme/.config/test.config.json5"));
   });
+
+  it("keeps rcFile and packageJson watches when configFile is false without extends", async () => {
+    watcher = await watchConfig({
+      cwd: tmpDir,
+      name: "test",
+      configFile: false,
+      packageJson: true,
+      defaultConfig: { foo: 0 },
+      debounce: 10,
+    });
+    expect(watcher.watchingFiles).not.toContain(r("test.config.json"));
+    expect(watcher.watchingFiles).toContain(r(".testrc"));
+    expect(watcher.watchingFiles).toContain(r("package.json"));
+  });
 });

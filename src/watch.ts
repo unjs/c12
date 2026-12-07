@@ -59,16 +59,12 @@ export async function watchConfig<
       : (options.configFile ?? defaultConfigFileName);
   const watchEntries = [
     // Always include root cwd so config files created later are detected
-    ...(mainConfigFileName === undefined
-      ? []
-      : [
-          {
-            cwd: config.cwd,
-            source: undefined,
-            configFile: undefined,
-            _fileName: mainConfigFileName,
-          },
-        ]),
+    {
+      cwd: config.cwd,
+      source: undefined,
+      configFile: undefined,
+      _fileName: mainConfigFileName,
+    },
     ...(config.layers || []).map((l) => ({
       ...l,
       _fileName: layerConfigFileName,
@@ -79,11 +75,13 @@ export async function watchConfig<
       watchEntries
         .filter((l) => l.cwd)
         .flatMap((l) => [
-          ...SUPPORTED_EXTENSIONS.flatMap((ext) => [
-            resolve(l.cwd!, l._fileName + ext),
-            resolve(l.cwd!, ".config", l._fileName + ext),
-            resolve(l.cwd!, ".config", l._fileName.replace(/\.config$/, "") + ext),
-          ]),
+          ...(l._fileName
+            ? SUPPORTED_EXTENSIONS.flatMap((ext) => [
+                resolve(l.cwd!, l._fileName! + ext),
+                resolve(l.cwd!, ".config", l._fileName! + ext),
+                resolve(l.cwd!, ".config", l._fileName!.replace(/\.config$/, "") + ext),
+              ])
+            : []),
           l.configFile && resolve(l.cwd!, l.configFile),
           l.source && resolve(l.cwd!, l.source),
           // TODO: Support watching rc from home and workspace
