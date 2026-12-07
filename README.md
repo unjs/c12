@@ -102,7 +102,7 @@ Resolve configuration from this working directory. The default is `process.cwd()
 
 Configuration base name. The default is `config`.
 
-Set `<NAME>_APPNAME` to select an alternate config set, similar to Neovim's [`NVIM_APPNAME`](https://neovim.io/doc/user/starting.html#%24NVIM_APPNAME). For `name: "my-app"`, setting `MY_APP_APPNAME=my-app-next` selects:
+Set `<NAME>_APPNAME` to select an alternate config set, similar to Neovim's [`NVIM_APPNAME`](https://neovim.io/doc/user/starting.html#%24NVIM_APPNAME) ([background](https://github.com/neovim/neovim/issues/21691)). For `name: "my-app"`, setting `MY_APP_APPNAME=my-app-next` selects:
 
 - `my-app-next.config` instead of `my-app.config`
 - `.my-app-nextrc` instead of `.my-apprc`
