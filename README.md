@@ -102,11 +102,13 @@ Resolve configuration from this working directory. The default is `process.cwd()
 
 Configuration base name. The default is `config`.
 
-Set `<NAME>_APPNAME` to select an alternate config set, similar to Neovim's [`NVIM_APPNAME`](https://neovim.io/doc/user/starting.html#%24NVIM_APPNAME) ([background](https://github.com/neovim/neovim/issues/21691)). For `name: "my-app"`, setting `MY_APP_APPNAME=my-app-next` selects:
+Set `<NAME>_APPNAME` to run the same app with a different config profile. For `name: "my-app"`, setting `MY_APP_APPNAME=my-app-next` selects:
 
 - `my-app-next.config` instead of `my-app.config`
 - `.my-app-nextrc` instead of `.my-apprc`
 - The `my-app-next` field instead of `my-app` when `packageJson: true`
+
+You can test a new config alongside your usual one without spinning up a container, or run the same container image with a different profile per instance. c12 selects the config; the container runtime provides process and filesystem isolation. The idea comes from Neovim's [`NVIM_APPNAME`](https://neovim.io/doc/user/starting.html#%24NVIM_APPNAME) and its [discussion of isolated configuration profiles](https://github.com/neovim/neovim/issues/21691).
 
 The environment variable name uppercases `name` and replaces characters other than ASCII letters, digits, and underscores with `_`. An unset or empty value leaves the defaults as-is. Explicit filenames, explicit `packageJson` keys, and options that disable a source take precedence. `watchConfig` uses the name selected when the watcher starts.
 
