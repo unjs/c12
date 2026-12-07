@@ -102,6 +102,10 @@ Resolve configuration from this working directory. The default is `process.cwd()
 
 Configuration base name. The default is `config`.
 
+Set `<NAME>_APPNAME` in the process environment to select an alternate config set, similar to Neovim's [`NVIM_APPNAME`](https://neovim.io/doc/user/starting.html#%24NVIM_APPNAME). The variable name is formed by uppercasing `name` and replacing characters other than ASCII letters, digits, and underscores with `_`. An unset or empty value leaves the defaults as-is.
+
+For example, with `name: "my-app"`, `MY_APP_APPNAME=my-app-next` selects `my-app-next.config`, `.my-app-nextrc` (including in `$XDG_CONFIG_HOME` with `globalRc: true`), and the `my-app-next` field if `packageJson: true`. Explicit filenames, explicit `packageJson` keys, and options that disable a source take precedence. `watchConfig` uses the name selected when the watcher starts.
+
 ### `configFile`
 
 Configuration file name without extension. Default is generated from `name` (f.e., if `name` is `foo`, the config file will be => `foo.config`).
@@ -212,7 +216,7 @@ const config = await loadConfig({
 
 Loads config from nearest `package.json` file. It is disabled by default.
 
-If `true` value is passed, c12 uses `name` field from `package.json`.
+If `true` is passed, c12 reads the field whose key is the effective configuration [name](#name).
 
 You can also pass either a string or an array of strings as a value to use those fields.
 

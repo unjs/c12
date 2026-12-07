@@ -61,21 +61,13 @@ export async function loadConfig<
   T extends UserInputConfig = UserInputConfig,
   MT extends ConfigLayerMeta = ConfigLayerMeta,
 >(options: LoadConfigOptions<T, MT>): Promise<ResolvedConfig<T, MT>> {
-  // Normalize options
-  options.cwd = resolve(process.cwd(), options.cwd || ".");
-  options.name = options.name || "config";
-  options.envName = options.envName ?? process.env.NODE_ENV;
-  options.configFile =
-    options.configFile ?? (options.name === "config" ? "config" : `${options.name}.config`);
-  options.rcFile = options.rcFile ?? `.${options.name}rc`;
-  if (options.extend !== false) {
-    options.extend = {
-      extendKey: "extends",
-      dedupe: true,
-      ...options.extend,
-    };
-  }
+  return loadConfigWithOptions<T, MT>(normalizeLoadOptions(options));
+}
 
+export async function loadConfigWithOptions<T extends UserInputConfig, MT extends ConfigLayerMeta>({
+  options,
+  appName,
+}: ReturnType<typeof normalizeLoadOptions<T, MT>>): Promise<ResolvedConfig<T, MT>> {
   // Custom merger
   const _merger = options.merger || defu;
 
@@ -147,7 +139,7 @@ export async function loadConfig<
     const keys = (
       Array.isArray(options.packageJson)
         ? options.packageJson
-        : [typeof options.packageJson === "string" ? options.packageJson : options.name]
+        : [typeof options.packageJson === "string" ? options.packageJson : appName]
     ).filter((t) => t && typeof t === "string");
     const { readPackageJSON } = await import("pkg-types");
     const pkgJsonFile = await readPackageJSON(options.cwd).catch(() => {});
@@ -497,6 +489,28 @@ async function resolveConfig<
 }
 
 // --- internal ---
+
+export function normalizeLoadOptions<T extends UserInputConfig, MT extends ConfigLayerMeta>(
+  options: LoadConfigOptions<T, MT>,
+) {
+  const name = options.name || "config";
+  const appName = process.env[`${name.toUpperCase().replace(/\W/g, "_")}_APPNAME`] || name;
+  return {
+    appName,
+    options: {
+      ...options,
+      cwd: resolve(process.cwd(), options.cwd || "."),
+      name,
+      envName: options.envName ?? process.env.NODE_ENV,
+      configFile: options.configFile ?? (appName === "config" ? "config" : `${appName}.config`),
+      rcFile: options.rcFile ?? `.${appName}rc`,
+      extend:
+        options.extend === false
+          ? false
+          : { extendKey: "extends", dedupe: true, ...options.extend },
+    } satisfies LoadConfigOptions<T, MT>,
+  };
+}
 
 function applyEnvConfig<T extends UserInputConfig | null | undefined>(
   config: T,
