@@ -102,9 +102,13 @@ Resolve configuration from this working directory. The default is `process.cwd()
 
 Configuration base name. The default is `config`.
 
-Set `<NAME>_APPNAME` in the process environment to select an alternate config set, similar to Neovim's [`NVIM_APPNAME`](https://neovim.io/doc/user/starting.html#%24NVIM_APPNAME). The variable name is formed by uppercasing `name` and replacing characters other than ASCII letters, digits, and underscores with `_`. An unset or empty value leaves the defaults as-is.
+Set `<NAME>_APPNAME` to select an alternate config set, similar to Neovim's [`NVIM_APPNAME`](https://neovim.io/doc/user/starting.html#%24NVIM_APPNAME). For `name: "my-app"`, setting `MY_APP_APPNAME=my-app-next` selects:
 
-For example, with `name: "my-app"`, `MY_APP_APPNAME=my-app-next` selects `my-app-next.config`, `.my-app-nextrc` (including in `$XDG_CONFIG_HOME` with `globalRc: true`), and the `my-app-next` field if `packageJson: true`. Explicit filenames, explicit `packageJson` keys, and options that disable a source take precedence. `watchConfig` uses the name selected when the watcher starts.
+- `my-app-next.config` instead of `my-app.config`
+- `.my-app-nextrc` instead of `.my-apprc`
+- The `my-app-next` field instead of `my-app` when `packageJson: true`
+
+The environment variable name uppercases `name` and replaces characters other than ASCII letters, digits, and underscores with `_`. An unset or empty value leaves the defaults as-is. Explicit filenames, explicit `packageJson` keys, and options that disable a source take precedence. `watchConfig` uses the name selected when the watcher starts.
 
 ### `configFile`
 
