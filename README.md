@@ -102,6 +102,23 @@ Resolve configuration from this working directory. The default is `process.cwd()
 
 Configuration base name. The default is `config`.
 
+Set `<NAME>_APPNAME` to run the same app with a different config profile. For `name: "my-app"`, setting `MY_APP_APPNAME=my-app-next` selects:
+
+- `my-app-next.config` instead of `my-app.config`
+- `.my-app-nextrc` instead of `.my-apprc`
+- The `my-app-next` key in `package.json` instead of `my-app` when `packageJson: true`
+
+Switch the sources independently when you only want to try part of a profile:
+
+- `MY_APP_APPNAME_CONFIG=my-app-next` selects the alternate config and RC files.
+- `MY_APP_APPNAME_PACKAGE=my-app-next` selects the alternate `package.json` key.
+
+Each source uses its specific variable first, then the shared `<NAME>_APPNAME`, then `name`. For example, set only `MY_APP_APPNAME_CONFIG=my-app-next` to try the alternate files while keeping the `my-app` key in `package.json`.
+
+You can test a new config alongside your usual one without spinning up a container, or run the same container image with a different profile per instance. c12 selects the config; the container runtime provides process and filesystem isolation. The idea comes from Neovim's [`NVIM_APPNAME`](https://neovim.io/doc/user/starting.html#%24NVIM_APPNAME) and its [discussion of isolated configuration profiles](https://github.com/neovim/neovim/issues/21691).
+
+The variable prefix uppercases `name` and replaces characters other than ASCII letters, digits, and underscores with `_`. Unset and empty values are skipped. Explicit filenames, explicit `packageJson` keys, and options that disable a source take precedence. `watchConfig` uses the selections made when the watcher starts.
+
 ### `configFile`
 
 Configuration file name without extension. Default is generated from `name` (f.e., if `name` is `foo`, the config file will be => `foo.config`).
@@ -212,7 +229,7 @@ const config = await loadConfig({
 
 Loads config from nearest `package.json` file. It is disabled by default.
 
-If `true` value is passed, c12 uses `name` field from `package.json`.
+If `true` is passed, c12 reads the field whose key is the effective configuration [name](#name).
 
 You can also pass either a string or an array of strings as a value to use those fields.
 

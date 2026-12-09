@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolve } from "pathe";
 import { loadConfig } from "../src/index.ts";
 
@@ -36,6 +36,7 @@ describe("global rc", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     restoreEnv();
     await rm(dir, { recursive: true, force: true });
   });
@@ -84,5 +85,86 @@ describe("global rc", () => {
     await writeFile(resolve(home, ".testrc"), "legacy=true\nshared=home\n");
     const { config } = await load();
     expect(config).toMatchObject({ xdg: true, legacy: true, shared: "config" });
+  });
+
+  it("selects an alternate config set via APPNAME with reusable options", async () => {
+    const xdg = resolve(dir, "xdg");
+    await mkdir(xdg);
+    process.env.XDG_CONFIG_HOME = xdg;
+    await Promise.all([
+      writeFile(resolve(cwd, "my-app.config.json"), '{"main":"default"}'),
+      writeFile(resolve(cwd, "my-app-next.config.json"), '{"main":"alternate"}'),
+      writeFile(resolve(xdg, ".my-apprc"), "rc=default\n"),
+      writeFile(resolve(xdg, ".my-app-nextrc"), "rc=alternate\n"),
+      writeFile(
+        resolve(cwd, "package.json"),
+        '{"my-app":{"pkg":"default"},"my-app-next":{"pkg":"alternate"}}',
+      ),
+    ]);
+    const options = { cwd, name: "my-app", globalRc: true, packageJson: true };
+
+    vi.stubEnv("MY_APP_APPNAME", undefined);
+    vi.stubEnv("MY_APP_APPNAME_CONFIG", undefined);
+    vi.stubEnv("MY_APP_APPNAME_PACKAGE", undefined);
+    expect((await loadConfig(options)).config).toEqual({
+      main: "default",
+      rc: "default",
+      pkg: "default",
+    });
+
+    vi.stubEnv("MY_APP_APPNAME", "my-app-next");
+    const { config, configFile } = await loadConfig(options);
+    expect(configFile).toBe(resolve(cwd, "my-app-next.config.json"));
+    expect(config).toEqual({ main: "alternate", rc: "alternate", pkg: "alternate" });
+    expect(options).toEqual({ cwd, name: "my-app", globalRc: true, packageJson: true });
+
+    vi.stubEnv("MY_APP_APPNAME_CONFIG", "my-app");
+    expect((await loadConfig(options)).config).toEqual({
+      main: "default",
+      rc: "default",
+      pkg: "alternate",
+    });
+
+    vi.stubEnv("MY_APP_APPNAME_CONFIG", "");
+    vi.stubEnv("MY_APP_APPNAME_PACKAGE", "my-app");
+    expect((await loadConfig(options)).config).toEqual({
+      main: "alternate",
+      rc: "alternate",
+      pkg: "default",
+    });
+
+    vi.stubEnv("MY_APP_APPNAME", "");
+    vi.stubEnv("MY_APP_APPNAME_PACKAGE", "");
+    vi.stubEnv("MY_APP_APPNAME_CONFIG", "my-app-next");
+    expect((await loadConfig(options)).config).toEqual({
+      main: "alternate",
+      rc: "alternate",
+      pkg: "default",
+    });
+
+    vi.stubEnv("MY_APP_APPNAME_CONFIG", "");
+    expect((await loadConfig(options)).config).toEqual({
+      main: "default",
+      rc: "default",
+      pkg: "default",
+    });
+  });
+
+  it("gives explicit configFile, rcFile, and packageJson options priority over APPNAME", async () => {
+    vi.stubEnv("TEST_APPNAME", "alternate");
+    vi.stubEnv("TEST_APPNAME_CONFIG", "alternate");
+    vi.stubEnv("TEST_APPNAME_PACKAGE", "alternate");
+    await Promise.all([
+      writeFile(resolve(cwd, "explicit.json"), '{"main":"explicit"}'),
+      writeFile(resolve(cwd, ".explicitrc"), "rc=explicit\n"),
+      writeFile(resolve(cwd, ".alternaterc"), "rc=alternate\n"),
+      writeFile(resolve(cwd, "package.json"), '{"explicit":{"pkg":"explicit"}}'),
+    ]);
+    const options = { cwd, name: "test", configFile: "explicit", packageJson: "explicit" };
+    const { config } = await loadConfig({ ...options, rcFile: ".explicitrc" });
+    expect(config).toEqual({ main: "explicit", rc: "explicit", pkg: "explicit" });
+
+    const disabled = await loadConfig({ ...options, rcFile: false, packageJson: false });
+    expect(disabled.config).toEqual({ main: "explicit" });
   });
 });

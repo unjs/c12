@@ -34,6 +34,7 @@ describe("watchConfig", () => {
   afterEach(async () => {
     await watcher?.unwatch();
     watcher = undefined;
+    vi.unstubAllEnvs();
     await rm(tmpDir, { recursive: true, force: true });
   });
 
@@ -46,6 +47,23 @@ describe("watchConfig", () => {
     await writeFile(r("test.config.json"), JSON.stringify({ foo: 2 }));
     await vi.waitFor(() => expect(config.config.foo).toBe(2));
     expect(events).toContainEqual({ type: "updated", path: "<tmp>/test.config.json" });
+  });
+
+  it("watches and reloads the config set selected by APPNAME at startup", async () => {
+    vi.stubEnv("TEST_APPNAME", "shared");
+    vi.stubEnv("TEST_APPNAME_CONFIG", "alternate");
+    await writeFile(r(".alternaterc"), "fromRc=1\n");
+    const config = await setup();
+    expect(config.config.fromRc).toBe(1);
+    expect(config.watchingFiles).toContain(r(".alternaterc"));
+    expect(config.watchingFiles).toContain(r("alternate.config.json"));
+    expect(config.watchingFiles).not.toContain(r("test.config.json"));
+
+    vi.stubEnv("TEST_APPNAME_CONFIG", "");
+    await writeFile(r(".alternaterc"), "fromRc=2\n");
+    await vi.waitFor(() => expect(config.config.fromRc).toBe(2));
+    await writeFile(r("alternate.config.json"), '{"fromMain":true}');
+    await vi.waitFor(() => expect(config.config.fromMain).toBe(true));
   });
 
   it("detects created and removed files", async () => {
