@@ -87,7 +87,14 @@ export async function watchConfig<
       }
       const oldConfig = config;
       try {
-        config = await loadConfigWithOptions<T, MT>(loadOptions);
+        config = await loadConfigWithOptions<T, MT>({
+          ...loadOptions,
+          options: {
+            ...loadOptions.options,
+            // dotenv may define NODE_ENV after startup normalization
+            envName: loadOptions.options.envName ?? process.env.NODE_ENV,
+          },
+        });
       } catch (error) {
         console.warn(`Failed to load config ${events.map((e) => e[0]).join(", ")}\n${error}`);
         return;
