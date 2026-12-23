@@ -1,8 +1,9 @@
 import { fileURLToPath } from "node:url";
+import { normalize } from "pathe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/index.ts";
 
-const r = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const r = (path: string) => normalize(fileURLToPath(new URL(path, import.meta.url)));
 
 const load = (overrides: Record<string, any>, opts: Record<string, any> = {}) =>
   loadConfig<Record<string, any>>({
