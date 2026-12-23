@@ -1,25 +1,17 @@
 import { resolveModulePath } from "exsolve";
 import { SUPPORTED_EXTENSIONS } from "./loader.ts";
+import { ConfigEditor, type ParsedModule } from "./edit.ts";
 import { join, normalize } from "pathe";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { dirname, extname } from "node:path";
 
 const UPDATABLE_EXTS = [".js", ".ts", ".mjs", ".cjs", ".mts", ".cts"] as const;
 
-// Magicast proxy types that can be edited, directly or via `$args` / `$argument`
-const UPDATABLE_TYPES = new Set([
-  "object",
-  "array",
-  "function-call",
-  "new-expression",
-  "await-expression",
-]);
-
 /**
  * @experimental Update a config file or create a new one.
  */
 export async function updateConfig(opts: UpdateConfigOptions): Promise<UpdateConfigResult> {
-  const { parseModule } = await import("magicast");
+  const { parseSync } = await import("oxbox");
 
   // Try to find an existing config file
   let configFile =
@@ -54,26 +46,35 @@ export async function updateConfig(opts: UpdateConfigOptions): Promise<UpdateCon
   }
 
   const contents = await readFile(configFile, "utf8");
-  const _module = parseModule(contents, opts.magicast);
+  const parse = (code: string): ParsedModule => {
+    const result = parseSync(configFile, code, { sourceType: "module" });
+    const error = result.errors.find((e) => e.severity === "Error");
+    if (error) {
+      throw new SyntaxError(
+        `Cannot parse ${configFile}: ${error.message}${error.codeframe ? `\n${error.codeframe}` : ""}`,
+      );
+    }
+    return result;
+  };
 
-  const defaultExport = _module.exports.default;
-  if (!defaultExport) {
+  const editor = new ConfigEditor(contents, parse(contents));
+  if (!editor.hasDefaultExport) {
     throw new Error("Default export is missing in the config file!");
   }
-  let configObj = defaultExport.$type === "function-call" ? defaultExport.$args[0] : defaultExport;
-  // `(ctx) => ({ ... })`, optionally wrapped in `defineConfig()`
-  if (configObj?.$type === "arrow-function-expression") {
-    configObj = configObj.$body;
-  }
-  if (opts.onUpdate && !UPDATABLE_TYPES.has(configObj?.$type)) {
-    throw new Error(
-      `Unsupported default export in ${configFile}: expected an object or array literal, or an arrow function directly returning one, optionally wrapped in \`defineConfig()\`.`,
-    );
-  }
 
-  await opts.onUpdate?.(configObj);
-
-  await writeFile(configFile, _module.generate().code);
+  if (opts.onUpdate) {
+    if (!editor.config) {
+      throw new Error(
+        `Unsupported default export in ${configFile}: expected an object or array literal, or an arrow function directly returning one, optionally wrapped in \`defineConfig()\`.`,
+      );
+    }
+    await opts.onUpdate(editor.config);
+    const code = editor.generate();
+    if (code !== contents) {
+      parse(code); // Never write a broken config
+      await writeFile(configFile, code, "utf8");
+    }
+  }
 
   return {
     configFile,
@@ -103,11 +104,6 @@ export interface UpdateConfigResult {
 
 type MaybePromise<T> = T | Promise<T>;
 
-type MagicAstOptions = Exclude<
-  Parameters<(typeof import("magicast"))["parseModule"]>[1],
-  undefined
->;
-
 export interface UpdateConfigOptions {
   /**
    * Current working directory
@@ -125,12 +121,11 @@ export interface UpdateConfigOptions {
   createExtension?: string;
 
   /**
-   * Magicast options
-   */
-  magicast?: MagicAstOptions;
-
-  /**
    * Update function.
+   *
+   * Receives the config as plain objects and arrays which can be mutated. Expressions without a static
+   * value (functions, variables, ...) are read-only placeholders with their source as `code`. For
+   * function calls, arguments can be edited with `$args`.
    */
   onUpdate?: (config: any) => MaybePromise<void>;
 

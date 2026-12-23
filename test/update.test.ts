@@ -31,12 +31,7 @@ describe("update config file", () => {
 
     expect(existsSync(r("./.tmp/foo.config.ts"))).toBe(true);
     const contents = await readFile(r("./.tmp/foo.config.ts"), "utf8");
-    expect(contents).toMatchInlineSnapshot(`
-      "export default {
-        test: true,
-        test2: false
-      };"
-    `);
+    expect(contents).toMatchInlineSnapshot(`"export default { test: true, test2: false }"`);
   });
   it("update existing in .config folder", async () => {
     const tmpDotConfig = r("./.tmp/.config");
@@ -57,12 +52,7 @@ describe("update config file", () => {
 
     expect(existsSync(r("./.tmp/.config/foobar.ts"))).toBe(true);
     const contents = await readFile(r("./.tmp/.config/foobar.ts"), "utf8");
-    expect(contents).toMatchInlineSnapshot(`
-      "export default {
-        test: true,
-        test2: false
-      };"
-    `);
+    expect(contents).toMatchInlineSnapshot(`"export default { test: true, test2: false }"`);
   });
   it("update existing in .config folder with dotted name", async () => {
     await mkdir(r("./.tmp/.config"), { recursive: true });
@@ -94,18 +84,12 @@ describe("update config file", () => {
         },
       });
     }
-    expect(await readFile(r("./.tmp/arrow.config.ts"), "utf8")).toMatchInlineSnapshot(`
-      "export default () => ({
-        test: true,
-        test2: false
-      })"
-    `);
-    expect(await readFile(r("./.tmp/define-arrow.config.ts"), "utf8")).toMatchInlineSnapshot(`
-      "export default defineConfig((ctx) => ({
-        test: true,
-        test2: false
-      }))"
-    `);
+    expect(await readFile(r("./.tmp/arrow.config.ts"), "utf8")).toMatchInlineSnapshot(
+      `"export default () => ({ test: true, test2: false })"`,
+    );
+    expect(await readFile(r("./.tmp/define-arrow.config.ts"), "utf8")).toMatchInlineSnapshot(
+      `"export default defineConfig((ctx) => ({ test: true, test2: false }))"`,
+    );
   });
   it("throw for a default export that is not an object", async () => {
     const sources = {
@@ -173,7 +157,7 @@ describe("update config file", () => {
     }
     expect(results).toMatchInlineSnapshot(`
       {
-        "array": "export default [{ a: 1 }, { b: 2 }];",
+        "array": "export default [{ a: 1 }, { b: 2 }]",
         "arrow-array": "export default () => [{ a: 1 }, { b: 2 }]",
         "await": "export default await defineConfig({ a: 1, b: 2 })",
         "define-array": "export default defineConfig([{ a: 1 }, { b: 2 }])",
