@@ -133,4 +133,53 @@ describe("update config file", () => {
       ).resolves.toMatchObject({ created: false });
     }
   });
+  it("update array, call, new and await default exports", async () => {
+    await mkdir(tmpDir, { recursive: true });
+    const cases = {
+      array: ["export default [{ a: 1 }]", (config: any) => config.push({ b: 2 })],
+      "define-array": [
+        "export default defineConfig([{ a: 1 }])",
+        (config: any) => config.push({ b: 2 }),
+      ],
+      "arrow-array": ["export default () => [{ a: 1 }]", (config: any) => config.push({ b: 2 })],
+      "nested-call": [
+        "export default defineConfig(withFoo({ a: 1 }))",
+        (config: any) => {
+          config.$args[0].b = 2;
+        },
+      ],
+      new: [
+        "export default new Foo({ a: 1 })",
+        (config: any) => {
+          config.$args[0].b = 2;
+        },
+      ],
+      await: [
+        "export default await defineConfig({ a: 1 })",
+        (config: any) => {
+          config.$argument.$args[0].b = 2;
+        },
+      ],
+    } as const;
+    const results: Record<string, string> = {};
+    for (const [name, [source, onUpdate]] of Object.entries(cases)) {
+      await writeFile(r(`./.tmp/${name}.config.ts`), source);
+      await updateConfig({
+        cwd: tmpDir,
+        configFile: `${name}.config`,
+        onUpdate: (config) => void onUpdate(config),
+      });
+      results[name] = (await readFile(r(`./.tmp/${name}.config.ts`), "utf8")).replace(/\s+/g, " ");
+    }
+    expect(results).toMatchInlineSnapshot(`
+      {
+        "array": "export default [{ a: 1 }, { b: 2 }];",
+        "arrow-array": "export default () => [{ a: 1 }, { b: 2 }]",
+        "await": "export default await defineConfig({ a: 1, b: 2 })",
+        "define-array": "export default defineConfig([{ a: 1 }, { b: 2 }])",
+        "nested-call": "export default defineConfig(withFoo({ a: 1, b: 2 }))",
+        "new": "export default new Foo({ a: 1, b: 2 })",
+      }
+    `);
+  });
 });

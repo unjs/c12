@@ -654,7 +654,7 @@ const { configFile, created } = await updateConfig({
 console.log(`Config file ${created ? "created" : "updated"} in ${configFile}`);
 ```
 
-The default export can be an object literal, `defineConfig({ ... })` or a function returning an object literal (`(ctx) => ({ ... })`, optionally wrapped in `defineConfig()`). With `onUpdate`, other shapes throw an error.
+The default export can be an object or array literal, or an arrow function directly returning one (`(ctx) => ({ ... })`), optionally wrapped in `defineConfig()`. With `onUpdate`, shapes that cannot be edited, such as functions with a block body or variable references (`export default config`), throw an error.
 
 ## Configuration functions
 
