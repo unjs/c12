@@ -232,6 +232,26 @@ describe("update config file", () => {
     }
   });
 
+  // Takes exponential time (and hits the test timeout) if shared references are not cached
+  it("should resolve shared references once", async () => {
+    await writeFile(r(".empty"), "");
+    const depth = 20;
+    const lines = [`X${depth}_FILE=${r(".empty")}`];
+    for (let i = depth - 1; i >= 0; i--) {
+      lines.unshift(`X${i}_FILE=${tmpDir}/\${X${i + 1}}\${X${i + 1}}/.empty`);
+    }
+    await writeFile(r(".env"), lines.join("\n"));
+
+    const env = await loadDotenv({
+      cwd: tmpDir,
+      env: {},
+      interpolate: true,
+      expandFileReferences: true,
+    });
+    expect(env.X0).toBe("");
+    expect(env[`X${depth}`]).toBe("");
+  });
+
   it("should not expand _FILE env vars by default", async () => {
     const secretPath = r(".secret");
     await writeFile(secretPath, "my-secret-value");

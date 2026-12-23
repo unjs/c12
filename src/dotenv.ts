@@ -227,17 +227,24 @@ function interpolate(target: Record<string, any>, fileTargets: Set<string>) {
   const raw = { ...target };
   // Final values of already processed keys, reused as-is (never interpolated again)
   const resolvedValues = new Map<string, any>();
+  // Number of loops cut so far. A value resolved through a cut depends on its parents.
+  let loopCuts = 0;
 
   function resolveKey(key: string, parents: string[] = []): any {
     if (resolvedValues.has(key)) {
       return resolvedValues.get(key);
     }
-    if (fileTargets.has(key)) {
+    const loopCutsBefore = loopCuts;
+    const isFile = fileTargets.has(key);
+    let value = interpolate(raw[isFile ? `${key}_FILE` : key], [...parents, key]);
+    if (isFile) {
       // Only the path is interpolated, the file content is used as-is
-      const path = interpolate(raw[`${key}_FILE`], [...parents, key]);
-      return readFileReference(path) ?? raw[key];
+      value = readFileReference(value) ?? raw[key];
     }
-    return interpolate(raw[key], [...parents, key]);
+    if (loopCuts === loopCutsBefore) {
+      resolvedValues.set(key, value);
+    }
+    return value;
   }
 
   function interpolate(value: unknown, parents: string[] = []): any {
@@ -267,6 +274,7 @@ function interpolate(target: Record<string, any>, fileTargets: Set<string>) {
 
       // Avoid recursion
       if (parents.includes(ref.key)) {
+        loopCuts++;
         // A self reference guarded by a default (`${VAR:-default}`) is not a loop
         if (ref.defaultValue !== undefined) {
           result += interpolate(ref.defaultValue, parents);
