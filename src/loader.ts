@@ -27,6 +27,9 @@ const _normalize = (p?: string) => p?.replace(/\\/g, "/");
 
 let importCounter = 0;
 
+/** Keys of already loaded layers: paths and giget sources, or the identity of inline configs. */
+type SeenLayers = Set<string | object>;
+
 const ASYNC_LOADERS = {
   ".json": () => JSON.parse,
   ".yaml": () => import("confbox/yaml").then((r) => r.parseYAML),
@@ -109,7 +112,8 @@ export async function loadConfig<
   }
 
   // Load main config file
-  const seen = options.extend && options.extend.dedupe !== false ? new Set<string>() : undefined;
+  const seen =
+    options.extend && options.extend.dedupe !== false ? (new Set() as SeenLayers) : undefined;
   // `seen` is empty here, so the main config can never be a duplicate
   const _mainConfig = (await resolveConfig(".", options, {}, seen)) as ResolvedConfig<T, MT>;
   if (_mainConfig.configFile) {
@@ -234,7 +238,12 @@ export async function loadConfig<
 async function extendConfig<
   T extends UserInputConfig = UserInputConfig,
   MT extends ConfigLayerMeta = ConfigLayerMeta,
->(config: InputConfig<T, MT>, options: LoadConfigOptions<T, MT>, seen?: Set<string>) {
+>(
+  config: InputConfig<T, MT>,
+  options: LoadConfigOptions<T, MT>,
+  seen?: SeenLayers,
+  parents?: ReadonlySet<object>,
+) {
   (config as any)._layers = config._layers || [];
   if (!options.extend) {
     return;
@@ -250,8 +259,8 @@ async function extendConfig<
     );
     delete config[key];
   }
-  for (let extendSource of extendSources) {
-    const originalExtendSource = extendSource;
+  for (const [index, originalExtendSource] of extendSources.entries()) {
+    let extendSource = originalExtendSource;
     let sourceOptions = {};
     if (extendSource.source) {
       sourceOptions = extendSource.options || {};
@@ -261,7 +270,10 @@ async function extendConfig<
       sourceOptions = extendSource[1] || {};
       extendSource = extendSource[0];
     }
-    if (typeof extendSource !== "string") {
+    const isInline =
+      typeof extendSource === "function" ||
+      (typeof extendSource === "object" && !Array.isArray(extendSource));
+    if (typeof extendSource !== "string" && !isInline) {
       // TODO: Use error in next major versions
 
       console.warn(
@@ -269,17 +281,29 @@ async function extendConfig<
       );
       continue;
     }
-    const _config = await resolveConfig(extendSource, options, sourceOptions, seen);
+    if (typeof extendSources[index - 1] === "string" && _isSourceOptions(originalExtendSource)) {
+      // Only keys are printed since values can be secrets
+      console.warn(
+        `Extending from an object with only source options (${Object.keys(originalExtendSource).join(", ")}) in ${options.cwd}. It is merged as config. To pass options to \`${extendSources[index - 1]}\`, use a nested array: \`[[source, options]]\`.`,
+      );
+    }
+    // Inline configs being extended, to stop cycles even when `dedupe` is disabled
+    const chain = new Set(parents);
+    const _config = isInline
+      ? await resolveInlineConfig<T, MT>(extendSource, options, sourceOptions, chain, seen)
+      : await resolveConfig(extendSource, options, sourceOptions, seen);
     if (_config === DUPLICATE) {
       continue;
     }
     if (!_config.config) {
       // TODO: Use error in next major versions
 
-      console.warn(`Cannot extend config from \`${extendSource}\` in ${options.cwd}`);
+      console.warn(
+        `Cannot extend config from \`${isInline ? "inline config" : extendSource}\` in ${options.cwd}`,
+      );
       continue;
     }
-    await extendConfig(_config.config, { ...options, cwd: _config.cwd }, seen);
+    await extendConfig(_config.config, { ...options, cwd: _config.cwd }, seen, chain);
     config._layers.push(_config);
     if (_config.config._layers) {
       config._layers.push(..._config.config._layers);
@@ -301,7 +325,7 @@ async function resolveConfig<
   source: string,
   options: LoadConfigOptions<T, MT>,
   sourceOptions: SourceOptions<T, MT> = {},
-  seen?: Set<string>,
+  seen?: SeenLayers,
 ): Promise<ResolvedConfig<T, MT> | typeof DUPLICATE> {
   // Custom user resolver
   if (options.resolve) {
@@ -313,9 +337,6 @@ async function resolveConfig<
       return _isDuplicateLayer(seen, configFile, cwd) ? DUPLICATE : res;
     }
   }
-
-  // Custom merger
-  const _merger = options.merger || defu;
 
   // Download giget URIs and resolve to local path
   const customProviderKeys = Object.keys(sourceOptions.giget?.providers || {}).map(
@@ -456,6 +477,69 @@ async function resolveConfig<
       })) as T;
     }
   }
+
+  // Always windows paths
+  res.configFile = _normalize(res.configFile);
+  res.source = _normalize(res.source);
+
+  return applyLayerConfig(res, options);
+}
+
+/**
+ * Resolve a config passed directly to `extends`: an object, a function returning one,
+ * or a promise or module namespace (`import()`) of either.
+ */
+async function resolveInlineConfig<
+  T extends UserInputConfig = UserInputConfig,
+  MT extends ConfigLayerMeta = ConfigLayerMeta,
+>(
+  input: unknown,
+  options: LoadConfigOptions<T, MT>,
+  sourceOptions: SourceOptions<T, MT>,
+  chain: Set<object>,
+  seen?: SeenLayers,
+): Promise<ResolvedConfig<T, MT> | typeof DUPLICATE> {
+  let config: any = await input;
+  while (true) {
+    // Every step is tracked, so `base` and `() => base` count as the same layer
+    if (config && (typeof config === "object" || typeof config === "function")) {
+      if (chain.has(config) || seen?.has(config)) {
+        return DUPLICATE;
+      }
+      chain.add(config);
+      seen?.add(config);
+    }
+    if (typeof config === "function") {
+      config = await config(options.context);
+    } else if (config?.[Symbol.toStringTag] === "Module" || config?.__esModule) {
+      // jiti returns transpiled modules, which only have the `__esModule` marker
+      const resolved = await (options.resolveModule || _resolveDefaultExport)(config);
+      if (resolved === config) {
+        break;
+      }
+      config = resolved;
+    } else {
+      break;
+    }
+  }
+  const isObject = config && typeof config === "object" && !Array.isArray(config);
+  return applyLayerConfig(
+    {
+      // Shallow clone since the config may be shared and top level keys get removed
+      config: (isObject ? { ...config } : undefined) as T,
+      // Nested relative sources are resolved from the config that includes the inline one
+      cwd: options.cwd,
+      sourceOptions,
+    },
+    options,
+  );
+}
+
+/** Evaluate a loaded layer and apply its env specific config, meta and overrides. */
+async function applyLayerConfig<T extends UserInputConfig, MT extends ConfigLayerMeta>(
+  res: ResolvedConfig<T, MT>,
+  options: LoadConfigOptions<T, MT>,
+): Promise<ResolvedConfig<T, MT>> {
   if (typeof res.config === "function") {
     res.config = await (res.config as (ctx?: ConfigFunctionContext) => Promise<any>)(
       options.context,
@@ -472,10 +556,6 @@ async function resolveConfig<
     res.config = { ...res.config };
   }
 
-  // Always windows paths
-  res.configFile = _normalize(res.configFile);
-  res.source = _normalize(res.source);
-
   // Nothing to apply on a config resolving to `null` or `undefined`
   if (res.config == null) {
     return res;
@@ -490,7 +570,10 @@ async function resolveConfig<
 
   // Overrides
   if (res.sourceOptions!.overrides) {
-    res.config = _merger(applyEnvConfig(res.sourceOptions!.overrides, options), res.config) as T;
+    res.config = (options.merger || defu)(
+      applyEnvConfig(res.sourceOptions!.overrides, options),
+      res.config,
+    ) as T;
   }
 
   return res;
@@ -545,6 +628,18 @@ async function validateConfig(config: unknown, schema: StandardSchemaV1) {
 
 const DUPLICATE = Symbol("duplicate");
 
+/** Detects `[source, { auth }]`, a likely mistake for `[[source, { auth }]]`. */
+function _isSourceOptions(input: unknown): boolean {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return false;
+  }
+  const keys = Object.keys(input);
+  return (
+    keys.some((key) => ["auth", "install", "giget"].includes(key)) &&
+    keys.every((key) => ["auth", "install", "giget", "meta", "overrides"].includes(key))
+  );
+}
+
 function _layerKey(path: string): string {
   try {
     return _normalize(realpathSync(path))!;
@@ -553,7 +648,7 @@ function _layerKey(path: string): string {
   }
 }
 
-function _isDuplicateLayer(seen: Set<string> | undefined, configFile?: string, cwd?: string) {
+function _isDuplicateLayer(seen: SeenLayers | undefined, configFile?: string, cwd?: string) {
   const path = configFile || cwd;
   if (!seen || !path) {
     return false;

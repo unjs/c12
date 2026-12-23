@@ -442,6 +442,27 @@ Layers:
 ];
 ```
 
+### Extending from inline config
+
+Items in `extends` can also be a config object, or a (sync or async) function returning one. This is useful to extend from a config that is imported from another module:
+
+```js
+// config.ts
+import { baseConfig } from "./base.ts";
+
+export default {
+  extends: [baseConfig, "./theme", () => ({ colors: { secondary: "green" } })],
+};
+```
+
+Promises are awaited and the default export of a module is used, so `import("./base.ts")` works too.
+
+Inline configs support environment-specific keys, `$meta` and nested `extends`. Relative paths in a nested `extends` are resolved from the directory of the config including it. The same object or function is only merged once, unless `extend.dedupe` is `false`.
+
+**Note:** When config files are loaded with the `jiti` fallback, each one gets its own copy of the modules it imports, so an inline config shared between them is merged once per file. Extend from its path instead (`extends: ["./base"]`) to merge it only once.
+
+**Note:** An object with a `source` key is a reference to another source (`{ source, options }`), not an inline config. If your config has its own `source` key, wrap it in a function (`() => ({ source: "src" })`). To pass options to a source in an array, wrap both in a nested array (`[["./theme", { meta }]]`).
+
 ## Extending config layer from remote sources
 
 > [!NOTE]
@@ -479,7 +500,7 @@ export default {
 ```js
 // config.ts
 export default {
-  extends: ["gh:user/repo", { auth: process.env.GITHUB_TOKEN, install: true }],
+  extends: [["gh:user/repo", { auth: process.env.GITHUB_TOKEN, install: true }]],
 };
 ```
 
