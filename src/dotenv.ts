@@ -138,6 +138,7 @@ export async function loadDotenv(options: DotenvOptions): Promise<Env> {
   // Apply process.env
   Object.assign(environment, options.env);
 
+  const parsedKeys = new Set<string>();
   for (const file of dotenvFiles) {
     const dotenvFile = resolve(cwd, file);
     if (!statSync(dotenvFile, { throwIfNoEntry: false })?.isFile()) {
@@ -150,6 +151,7 @@ export async function loadDotenv(options: DotenvOptions): Promise<Env> {
       }
       environment[key] = parsed[key];
       dotenvVars.add(key);
+      parsedKeys.add(key);
     }
   }
 
@@ -158,51 +160,49 @@ export async function loadDotenv(options: DotenvOptions): Promise<Env> {
   // containing `$` or `\$` are kept intact. The file paths are interpolated.
   const fileValues = new Map<string, string>();
   if (options.expandFileReferences) {
-    // Targets whose _FILE file was not found with a stable path; excluded from
-    // pendingTargets so that dependent paths can fall through to their defaults.
-    const unloadableTargets = new Set<string>();
-    // Repeat while new values get loaded, since a path can reference a
-    // variable that is itself read from another `_FILE`.
-    let loaded = true;
-    while (loaded) {
-      loaded = false;
-      // Targets still expected to be supplied by a _FILE in a future pass.
-      const pendingTargets = new Set<string>();
-      for (const key in environment) {
-        if (key.endsWith("_FILE")) {
-          const t = key.slice(0, -5);
-          if (environment[t] === undefined && !unloadableTargets.has(t)) {
-            pendingTargets.add(t);
-          }
-        }
+    const pendingTargets = new Set<string>();
+    for (const key in environment) {
+      if (!key.endsWith("_FILE")) {
+        continue;
       }
+      const targetKey = key.slice(0, -5);
+      if (environment[targetKey] === undefined) {
+        pendingTargets.add(targetKey);
+      } else if (dotenvVars.has(targetKey) && !parsedKeys.has(targetKey)) {
+        // Already loaded into `options.env` by a previous call (e.g. config reload)
+        fileValues.set(targetKey, environment[targetKey]);
+      }
+    }
+    // Repeat while targets get settled, since a path can reference a variable
+    // that is itself read from another `_FILE`.
+    let settled = true;
+    while (settled && pendingTargets.size > 0) {
+      settled = false;
       const resolvedPaths: Record<string, any> = { ...environment };
       if (options.interpolate) {
         interpolate(resolvedPaths, undefined, undefined, fileValues);
       }
-      for (const key in environment) {
-        if (!key.endsWith("_FILE")) continue;
-        const targetKey = key.slice(0, -5);
-        if (environment[targetKey] !== undefined) continue;
-        // If the raw path template references a not-yet-loaded _FILE target,
-        // the resolved path may use a default fallback prematurely. Defer
-        // until that dependency is settled.
-        const rawPath = environment[key];
-        if (typeof rawPath === "string" && dependsOnPending(rawPath, environment, pendingTargets, targetKey)) {
+      // Iterate over a copy, `resolvedPaths` does not reflect targets settled in this pass
+      const pending = new Set(pendingTargets);
+      for (const targetKey of pending) {
+        const key = `${targetKey}_FILE`;
+        // Defer paths depending on another pending target, otherwise a default
+        // value (`${VAR:-default}`) could be used prematurely.
+        if (
+          options.interpolate &&
+          dependsOnPending(environment[key], environment, pending, targetKey)
+        ) {
           continue;
         }
+        // Settled even if the file is missing, so dependents can use their defaults
+        pendingTargets.delete(targetKey);
+        settled = true;
         const filePath = resolvedPaths[key];
         if (filePath && statSync(filePath, { throwIfNoEntry: false })?.isFile()) {
-          const value = readFileSync(filePath, "utf8");
-          environment[targetKey] = value.trim();
-          fileValues.set(targetKey, environment[targetKey]);
+          const value = readFileSync(filePath, "utf8").trim();
+          environment[targetKey] = value;
+          fileValues.set(targetKey, value);
           dotenvVars.add(targetKey);
-          loaded = true;
-        } else if (!unloadableTargets.has(targetKey)) {
-          // Path is stable but file is absent; mark so dependents can use
-          // their own defaults in the next pass.
-          unloadableTargets.add(targetKey);
-          loaded = true;
         }
       }
     }
@@ -214,30 +214,6 @@ export async function loadDotenv(options: DotenvOptions): Promise<Env> {
   }
 
   return environment;
-}
-
-function dependsOnPending(
-  value: string,
-  environment: Record<string, any>,
-  pending: Set<string>,
-  self: string,
-  seen = new Set<string>(),
-): boolean {
-  for (const match of value.matchAll(/\$\{?(\w+)/g)) {
-    const name = match[1]!;
-    if (name !== self && pending.has(name)) {
-      return true;
-    }
-    if (seen.has(name)) {
-      continue;
-    }
-    seen.add(name);
-    const next = environment[name];
-    if (typeof next === "string" && dependsOnPending(next, environment, pending, self, seen)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 // --- readEnvFile ---
@@ -260,6 +236,33 @@ async function readEnvFile(path: string, parse?: DotenvParseFn): Promise<Record<
     }
   }
   return _parseEnv(src);
+}
+
+/** Check if a value references (directly or through other variables) a pending `_FILE` target. */
+function dependsOnPending(
+  value: unknown,
+  environment: Record<string, any>,
+  pending: Set<string>,
+  self: string,
+  seen = new Set<string>(),
+): boolean {
+  if (typeof value !== "string") {
+    return false;
+  }
+  for (const match of value.matchAll(/\$\{?(\w+)/g)) {
+    const name = match[1]!;
+    if (name !== self && pending.has(name)) {
+      return true;
+    }
+    if (seen.has(name)) {
+      continue;
+    }
+    seen.add(name);
+    if (dependsOnPending(environment[name], environment, pending, self, seen)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Based on https://github.com/motdotla/dotenv-expand

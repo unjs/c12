@@ -93,6 +93,18 @@ describe("update config file", () => {
     expect(env.DATABASE_URL).toBe("postgres://u:pa\\$s${HOME}word$USER@db");
   });
 
+  it("should keep the content of _FILE references literal when loading again", async () => {
+    await writeFile(r(".secret"), "pa\\$s${HOME}word");
+    await writeFile(r(".env"), `DB_PASSWORD_FILE=${r(".secret")}\nDB_URL=u:\${DB_PASSWORD}@db`);
+
+    const env: Record<string, string> = { HOME: "/home/me" };
+    for (let i = 0; i < 2; i++) {
+      await setupDotenv({ cwd: tmpDir, env, expandFileReferences: true });
+      expect(env.DB_PASSWORD).toBe("pa\\$s${HOME}word");
+      expect(env.DB_URL).toBe("u:pa\\$s${HOME}word@db");
+    }
+  });
+
   it("should interpolate the path of _FILE references", async () => {
     await mkdir(r("secrets"), { recursive: true });
     await writeFile(r("secrets/api_key"), "my-api-key");
