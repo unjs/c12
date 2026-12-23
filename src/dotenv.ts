@@ -57,6 +57,9 @@ export interface DotenvOptions {
    * This is useful for container secrets (e.g. Docker, Kubernetes) where
    * sensitive values are mounted as files.
    *
+   * With `interpolate`, the file path can reference other variables, and the
+   * file content is used verbatim (it is not interpolated).
+   *
    * @default false
    *
    * @example
@@ -135,6 +138,7 @@ export async function loadDotenv(options: DotenvOptions): Promise<Env> {
   // Apply process.env
   Object.assign(environment, options.env);
 
+  const parsedKeys = new Set<string>();
   for (const file of dotenvFiles) {
     const dotenvFile = resolve(cwd, file);
     if (!statSync(dotenvFile, { throwIfNoEntry: false })?.isFile()) {
@@ -147,29 +151,40 @@ export async function loadDotenv(options: DotenvOptions): Promise<Env> {
       }
       environment[key] = parsed[key];
       dotenvVars.add(key);
+      parsedKeys.add(key);
     }
   }
 
   // Support _FILE environment variables
+  const fileTargets = new Set<string>();
   if (options.expandFileReferences) {
     for (const key in environment) {
-      if (key.endsWith("_FILE")) {
-        const targetKey = key.slice(0, -5);
-        if (environment[targetKey] === undefined) {
-          const filePath = environment[key];
-          if (filePath && statSync(filePath, { throwIfNoEntry: false })?.isFile()) {
-            const value = readFileSync(filePath, "utf8");
-            environment[targetKey] = value.trim();
-            dotenvVars.add(targetKey);
-          }
-        }
+      const targetKey = key.endsWith("_FILE") ? key.slice(0, -5) : "";
+      if (!targetKey) {
+        continue;
+      }
+      // Values set by a previous load (e.g. config reload) are read again
+      const isStale = dotenvVars.has(targetKey) && !parsedKeys.has(targetKey);
+      if (environment[targetKey] === undefined || isStale) {
+        fileTargets.add(targetKey);
       }
     }
   }
 
-  // Interpolate env
   if (options.interpolate) {
-    interpolate(environment);
+    interpolate(environment, fileTargets);
+  } else {
+    for (const key of fileTargets) {
+      environment[key] = readFileReference(environment[`${key}_FILE`]) ?? environment[key];
+    }
+  }
+
+  for (const key of fileTargets) {
+    if (environment[key] === undefined) {
+      delete environment[key];
+    } else {
+      dotenvVars.add(key);
+    }
   }
 
   return environment;
@@ -197,22 +212,39 @@ async function readEnvFile(path: string, parse?: DotenvParseFn): Promise<Record<
   return _parseEnv(src);
 }
 
+/** Read the trimmed content of a `_FILE` reference (`undefined` if there is no such file). */
+function readFileReference(path: string | undefined): string | undefined {
+  if (path && statSync(path, { throwIfNoEntry: false })?.isFile()) {
+    return readFileSync(path, "utf8").trim();
+  }
+}
+
 // Based on https://github.com/motdotla/dotenv-expand
-function interpolate(
-  target: Record<string, any>,
-  source: Record<string, any> = {},
-  parse = (v: any) => v,
-) {
+function interpolate(target: Record<string, any>, fileTargets: Set<string>) {
   // Resolve references against the raw values. Reading back values that were
   // already interpolated would expand escaped `\${VAR}` literals a second time,
   // making the result depend on key order.
   const raw = { ...target };
   // Final values of already processed keys, reused as-is (never interpolated again)
   const resolvedValues = new Map<string, any>();
+  // Number of loops cut so far. A value resolved through a cut depends on its parents.
+  let loopCuts = 0;
 
-  function getValue(key: string) {
-    // Source value 'wins' over target value
-    return source[key] === undefined ? raw[key] : source[key];
+  function resolveKey(key: string, parents: string[] = []): any {
+    if (resolvedValues.has(key)) {
+      return resolvedValues.get(key);
+    }
+    const loopCutsBefore = loopCuts;
+    const isFile = fileTargets.has(key);
+    let value = interpolate(raw[isFile ? `${key}_FILE` : key], [...parents, key]);
+    if (isFile) {
+      // Only the path is interpolated, the file content is used as-is
+      value = readFileReference(value) ?? raw[key];
+    }
+    if (loopCuts === loopCutsBefore) {
+      resolvedValues.set(key, value);
+    }
+    return value;
   }
 
   function interpolate(value: unknown, parents: string[] = []): any {
@@ -242,6 +274,7 @@ function interpolate(
 
       // Avoid recursion
       if (parents.includes(ref.key)) {
+        loopCuts++;
         // A self reference guarded by a default (`${VAR:-default}`) is not a loop
         if (ref.defaultValue !== undefined) {
           result += interpolate(ref.defaultValue, parents);
@@ -257,9 +290,7 @@ function interpolate(
       }
 
       // Resolve recursive interpolations
-      let resolved = resolvedValues.has(ref.key)
-        ? resolvedValues.get(ref.key)
-        : interpolate(getValue(ref.key), [...parents, ref.key]);
+      let resolved = resolveKey(ref.key, parents);
 
       // Fallback to the default value (`${VAR:-default}` or `${VAR-default}`)
       if (
@@ -274,11 +305,18 @@ function interpolate(
       index = ref.end;
     }
 
-    return parse(result);
+    return result;
   }
 
+  for (const key of fileTargets) {
+    target[key] = resolveKey(key);
+    resolvedValues.set(key, target[key]);
+  }
   for (const key in target) {
-    target[key] = interpolate(getValue(key));
+    if (fileTargets.has(key)) {
+      continue;
+    }
+    target[key] = interpolate(raw[key]);
     resolvedValues.set(key, target[key]);
   }
 }
