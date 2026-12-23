@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## v4.0.0-rc.5
+
+[compare changes](https://github.com/unjs/c12/compare/v4.0.0-rc.4...v4.0.0-rc.5)
+
+### 🚀 Enhancements
+
+- **loader:** Support inline configs and functions in `extends` ([#376](https://github.com/unjs/c12/pull/376))
+
+### 🩹 Fixes
+
+- **updateConfig:** Update configs returned by an arrow function ([#371](https://github.com/unjs/c12/pull/371))
+- **dotenv:** Interpolate `_FILE` paths and keep file contents literal ([#366](https://github.com/unjs/c12/pull/366))
+
+### ❤️ Contributors
+
+- SwastikTripathi ([@SwastikTripathi](https://github.com/SwastikTripathi))
+- Pi0x <x@pi0.io>
+- Mansur Akhmadi <mansurakhmadi@gmail.com>
+
 ## v4.0.0-rc.4
 
 [compare changes](https://github.com/unjs/c12/compare/v4.0.0-rc.3...v4.0.0-rc.4)
