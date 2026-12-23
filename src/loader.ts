@@ -261,7 +261,10 @@ async function extendConfig<
       sourceOptions = extendSource[1] || {};
       extendSource = extendSource[0];
     }
-    if (typeof extendSource !== "string") {
+    const isInline =
+      typeof extendSource === "function" ||
+      (typeof extendSource === "object" && !Array.isArray(extendSource));
+    if (typeof extendSource !== "string" && !isInline) {
       // TODO: Use error in next major versions
 
       console.warn(
@@ -269,14 +272,18 @@ async function extendConfig<
       );
       continue;
     }
-    const _config = await resolveConfig(extendSource, options, sourceOptions, seen);
+    const _config = isInline
+      ? await resolveInlineConfig<T, MT>(extendSource, options, sourceOptions)
+      : await resolveConfig(extendSource, options, sourceOptions, seen);
     if (_config === DUPLICATE) {
       continue;
     }
     if (!_config.config) {
       // TODO: Use error in next major versions
 
-      console.warn(`Cannot extend config from \`${extendSource}\` in ${options.cwd}`);
+      console.warn(
+        `Cannot extend config from \`${isInline ? "inline config" : extendSource}\` in ${options.cwd}`,
+      );
       continue;
     }
     await extendConfig(_config.config, { ...options, cwd: _config.cwd }, seen);
@@ -313,9 +320,6 @@ async function resolveConfig<
       return _isDuplicateLayer(seen, configFile, cwd) ? DUPLICATE : res;
     }
   }
-
-  // Custom merger
-  const _merger = options.merger || defu;
 
   // Download giget URIs and resolve to local path
   const customProviderKeys = Object.keys(sourceOptions.giget?.providers || {}).map(
@@ -456,6 +460,42 @@ async function resolveConfig<
       })) as T;
     }
   }
+
+  // Always windows paths
+  res.configFile = _normalize(res.configFile);
+  res.source = _normalize(res.source);
+
+  return applyLayerConfig(res, options);
+}
+
+/** Resolve a config object (or a function returning one) passed directly to `extends`. */
+async function resolveInlineConfig<
+  T extends UserInputConfig = UserInputConfig,
+  MT extends ConfigLayerMeta = ConfigLayerMeta,
+>(
+  input: T | ((ctx?: ConfigFunctionContext) => T | Promise<T>),
+  options: LoadConfigOptions<T, MT>,
+  sourceOptions: SourceOptions<T, MT> = {},
+): Promise<ResolvedConfig<T, MT>> {
+  const config = typeof input === "function" ? await input(options.context) : input;
+  const isObject = config && typeof config === "object" && !Array.isArray(config);
+  return applyLayerConfig(
+    {
+      // Shallow clone since the config may be shared and top level keys get removed
+      config: (isObject ? { ...config } : undefined) as T,
+      // Nested relative sources are resolved from the config that includes the inline one
+      cwd: options.cwd,
+      sourceOptions,
+    },
+    options,
+  );
+}
+
+/** Evaluate a loaded layer and apply its env specific config, meta and overrides. */
+async function applyLayerConfig<T extends UserInputConfig, MT extends ConfigLayerMeta>(
+  res: ResolvedConfig<T, MT>,
+  options: LoadConfigOptions<T, MT>,
+): Promise<ResolvedConfig<T, MT>> {
   if (typeof res.config === "function") {
     res.config = await (res.config as (ctx?: ConfigFunctionContext) => Promise<any>)(
       options.context,
@@ -472,10 +512,6 @@ async function resolveConfig<
     res.config = { ...res.config };
   }
 
-  // Always windows paths
-  res.configFile = _normalize(res.configFile);
-  res.source = _normalize(res.source);
-
   // Nothing to apply on a config resolving to `null` or `undefined`
   if (res.config == null) {
     return res;
@@ -490,7 +526,10 @@ async function resolveConfig<
 
   // Overrides
   if (res.sourceOptions!.overrides) {
-    res.config = _merger(applyEnvConfig(res.sourceOptions!.overrides, options), res.config) as T;
+    res.config = (options.merger || defu)(
+      applyEnvConfig(res.sourceOptions!.overrides, options),
+      res.config,
+    ) as T;
   }
 
   return res;

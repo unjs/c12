@@ -442,6 +442,23 @@ Layers:
 ];
 ```
 
+### Extending from inline config
+
+Items in `extends` can also be a config object, or a (sync or async) function returning one. This is useful to extend from a config that is imported from another module:
+
+```js
+// config.ts
+import { baseConfig } from "./base.ts";
+
+export default {
+  extends: [baseConfig, "./theme", () => ({ colors: { secondary: "green" } })],
+};
+```
+
+Inline configs support environment-specific keys, `$meta` and nested `extends`. Relative paths in a nested `extends` are resolved from the directory of the config including it.
+
+**Note:** An object with a `source` key is a reference to another source (`{ source, options }`), not an inline config. To pass options to a source in an array, wrap both in a nested array (`[["./theme", { meta }]]`).
+
 ## Extending config layer from remote sources
 
 > [!NOTE]
@@ -479,7 +496,7 @@ export default {
 ```js
 // config.ts
 export default {
-  extends: ["gh:user/repo", { auth: process.env.GITHUB_TOKEN, install: true }],
+  extends: [["gh:user/repo", { auth: process.env.GITHUB_TOKEN, install: true }]],
 };
 ```
 
