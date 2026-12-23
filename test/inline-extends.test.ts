@@ -1,4 +1,6 @@
-import { fileURLToPath } from "node:url";
+import { execFile } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { normalize } from "pathe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/index.ts";
@@ -98,7 +100,33 @@ describe("inline extends", () => {
   it("does not recurse on circular configs", async () => {
     const circular: Record<string, any> = { a: 1 };
     circular.extends = [circular];
-    expect((await load({ extends: [circular] })).config).toEqual({ a: 1 });
+    const circularFn = () => ({ b: 1, extends: [circularFn] });
+    const selfFn = () => selfFn;
+    for (const dedupe of [true, false]) {
+      const { config } = await load(
+        { extends: [circular, circularFn, selfFn] },
+        { extend: { dedupe } },
+      );
+      expect(config).toEqual({ a: 1, b: 1 });
+    }
+  });
+
+  it("unwraps modules imported by configs loaded with jiti", async () => {
+    // Node rejects the TS enum in the fixture, so c12 falls back to jiti
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        [
+          `import { loadConfig } from ${JSON.stringify(pathToFileURL(r("../src/index.ts")).href)};`,
+          `const { config } = await loadConfig({ name: "test", cwd: ${JSON.stringify(r("./fixture/inline/jiti"))} });`,
+          `console.log(JSON.stringify(config));`,
+        ].join("\n"),
+      ],
+      { env: { ...process.env, NODE_OPTIONS: "" } },
+    );
+    expect(JSON.parse(stdout.trim())).toEqual({ jiti: 1, list: ["base"], b: 1 });
   });
 
   it("extends from promises and modules", async () => {

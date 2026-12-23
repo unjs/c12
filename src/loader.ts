@@ -238,7 +238,12 @@ export async function loadConfig<
 async function extendConfig<
   T extends UserInputConfig = UserInputConfig,
   MT extends ConfigLayerMeta = ConfigLayerMeta,
->(config: InputConfig<T, MT>, options: LoadConfigOptions<T, MT>, seen?: SeenLayers) {
+>(
+  config: InputConfig<T, MT>,
+  options: LoadConfigOptions<T, MT>,
+  seen?: SeenLayers,
+  parents?: ReadonlySet<object>,
+) {
   (config as any)._layers = config._layers || [];
   if (!options.extend) {
     return;
@@ -282,8 +287,10 @@ async function extendConfig<
         `Extending from an object with only source options (${Object.keys(originalExtendSource).join(", ")}) in ${options.cwd}. It is merged as config. To pass options to \`${extendSources[index - 1]}\`, use a nested array: \`[[source, options]]\`.`,
       );
     }
+    // Inline configs being extended, to stop cycles even when `dedupe` is disabled
+    const chain = new Set(parents);
     const _config = isInline
-      ? await resolveInlineConfig<T, MT>(extendSource, options, sourceOptions, seen)
+      ? await resolveInlineConfig<T, MT>(extendSource, options, sourceOptions, chain, seen)
       : await resolveConfig(extendSource, options, sourceOptions, seen);
     if (_config === DUPLICATE) {
       continue;
@@ -296,7 +303,7 @@ async function extendConfig<
       );
       continue;
     }
-    await extendConfig(_config.config, { ...options, cwd: _config.cwd }, seen);
+    await extendConfig(_config.config, { ...options, cwd: _config.cwd }, seen, chain);
     config._layers.push(_config);
     if (_config.config._layers) {
       config._layers.push(..._config.config._layers);
@@ -488,21 +495,24 @@ async function resolveInlineConfig<
 >(
   input: unknown,
   options: LoadConfigOptions<T, MT>,
-  sourceOptions: SourceOptions<T, MT> = {},
+  sourceOptions: SourceOptions<T, MT>,
+  chain: Set<object>,
   seen?: SeenLayers,
 ): Promise<ResolvedConfig<T, MT> | typeof DUPLICATE> {
   let config: any = await input;
   while (true) {
     // Every step is tracked, so `base` and `() => base` count as the same layer
-    if (seen && config && (typeof config === "object" || typeof config === "function")) {
-      if (seen.has(config)) {
+    if (config && (typeof config === "object" || typeof config === "function")) {
+      if (chain.has(config) || seen?.has(config)) {
         return DUPLICATE;
       }
-      seen.add(config);
+      chain.add(config);
+      seen?.add(config);
     }
     if (typeof config === "function") {
       config = await config(options.context);
-    } else if (config?.[Symbol.toStringTag] === "Module") {
+    } else if (config?.[Symbol.toStringTag] === "Module" || config?.__esModule) {
+      // jiti returns transpiled modules, which only have the `__esModule` marker
       const resolved = await (options.resolveModule || _resolveDefaultExport)(config);
       if (resolved === config) {
         break;

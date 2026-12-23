@@ -459,6 +459,8 @@ Promises are awaited and the default export of a module is used, so `import("./b
 
 Inline configs support environment-specific keys, `$meta` and nested `extends`. Relative paths in a nested `extends` are resolved from the directory of the config including it. The same object or function is only merged once, unless `extend.dedupe` is `false`.
 
+**Note:** When config files are loaded with the `jiti` fallback, each one gets its own copy of the modules it imports, so an inline config shared between them is merged once per file. Extend from its path instead (`extends: ["./base"]`) to merge it only once.
+
 **Note:** An object with a `source` key is a reference to another source (`{ source, options }`), not an inline config. If your config has its own `source` key, wrap it in a function (`() => ({ source: "src" })`). To pass options to a source in an array, wrap both in a nested array (`[["./theme", { meta }]]`).
 
 ## Extending config layer from remote sources
