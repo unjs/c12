@@ -196,6 +196,42 @@ describe("update config file", () => {
     expect(env.API_KEY).toBe("fallback-secret");
   });
 
+  it("should read _FILE references again when loading again", async () => {
+    await writeFile(r(".env"), `DB_PASSWORD_FILE=${r(".secret")}`);
+
+    const env: Record<string, string> = {};
+    const load = () => setupDotenv({ cwd: tmpDir, env, expandFileReferences: true });
+    for (const secret of ["old-secret", "pa\\$s${HOME}word"]) {
+      await writeFile(r(".secret"), secret);
+      await load();
+      expect(env.DB_PASSWORD).toBe(secret);
+    }
+
+    // The last known value is kept as-is when the file is gone
+    await rm(r(".secret"));
+    await load();
+    expect(env.DB_PASSWORD).toBe("pa\\$s${HOME}word");
+  });
+
+  it("should warn about circular _FILE paths", async () => {
+    await writeFile(r(".env"), "A_FILE=${B}/key\nB_FILE=${A}/key");
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const env = await loadDotenv({
+        cwd: tmpDir,
+        env: {},
+        interpolate: true,
+        expandFileReferences: true,
+      });
+      expect(env).not.toHaveProperty("A");
+      expect(env).not.toHaveProperty("B");
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("recursive"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("should not expand _FILE env vars by default", async () => {
     const secretPath = r(".secret");
     await writeFile(secretPath, "my-secret-value");

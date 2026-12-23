@@ -156,61 +156,35 @@ export async function loadDotenv(options: DotenvOptions): Promise<Env> {
   }
 
   // Support _FILE environment variables
-  // File contents are used as-is: they are never interpolated, so secrets
-  // containing `$` or `\$` are kept intact. The file paths are interpolated.
-  const fileValues = new Map<string, string>();
+  const fileTargets = new Set<string>();
   if (options.expandFileReferences) {
-    const pendingTargets = new Set<string>();
     for (const key in environment) {
-      if (!key.endsWith("_FILE")) {
+      const targetKey = key.endsWith("_FILE") ? key.slice(0, -5) : "";
+      if (!targetKey) {
         continue;
       }
-      const targetKey = key.slice(0, -5);
-      if (environment[targetKey] === undefined) {
-        pendingTargets.add(targetKey);
-      } else if (dotenvVars.has(targetKey) && !parsedKeys.has(targetKey)) {
-        // Already loaded into `options.env` by a previous call (e.g. config reload)
-        fileValues.set(targetKey, environment[targetKey]);
-      }
-    }
-    // Repeat while targets get settled, since a path can reference a variable
-    // that is itself read from another `_FILE`.
-    let settled = true;
-    while (settled && pendingTargets.size > 0) {
-      settled = false;
-      const resolvedPaths: Record<string, any> = { ...environment };
-      if (options.interpolate) {
-        interpolate(resolvedPaths, undefined, undefined, fileValues);
-      }
-      // Iterate over a copy, `resolvedPaths` does not reflect targets settled in this pass
-      const pending = new Set(pendingTargets);
-      for (const targetKey of pending) {
-        const key = `${targetKey}_FILE`;
-        // Defer paths depending on another pending target, otherwise a default
-        // value (`${VAR:-default}`) could be used prematurely.
-        if (
-          options.interpolate &&
-          dependsOnPending(environment[key], environment, pending, targetKey)
-        ) {
-          continue;
-        }
-        // Settled even if the file is missing, so dependents can use their defaults
-        pendingTargets.delete(targetKey);
-        settled = true;
-        const filePath = resolvedPaths[key];
-        if (filePath && statSync(filePath, { throwIfNoEntry: false })?.isFile()) {
-          const value = readFileSync(filePath, "utf8").trim();
-          environment[targetKey] = value;
-          fileValues.set(targetKey, value);
-          dotenvVars.add(targetKey);
-        }
+      // Values set by a previous load (e.g. config reload) are read again
+      const isStale = dotenvVars.has(targetKey) && !parsedKeys.has(targetKey);
+      if (environment[targetKey] === undefined || isStale) {
+        fileTargets.add(targetKey);
       }
     }
   }
 
-  // Interpolate env
   if (options.interpolate) {
-    interpolate(environment, undefined, undefined, fileValues);
+    interpolate(environment, fileTargets);
+  } else {
+    for (const key of fileTargets) {
+      environment[key] = readFileReference(environment[`${key}_FILE`]) ?? environment[key];
+    }
+  }
+
+  for (const key of fileTargets) {
+    if (environment[key] === undefined) {
+      delete environment[key];
+    } else {
+      dotenvVars.add(key);
+    }
   }
 
   return environment;
@@ -238,51 +212,32 @@ async function readEnvFile(path: string, parse?: DotenvParseFn): Promise<Record<
   return _parseEnv(src);
 }
 
-/** Check if a value references (directly or through other variables) a pending `_FILE` target. */
-function dependsOnPending(
-  value: unknown,
-  environment: Record<string, any>,
-  pending: Set<string>,
-  self: string,
-  seen = new Set<string>(),
-): boolean {
-  if (typeof value !== "string") {
-    return false;
+/** Read the trimmed content of a `_FILE` reference (`undefined` if there is no such file). */
+function readFileReference(path: string | undefined): string | undefined {
+  if (path && statSync(path, { throwIfNoEntry: false })?.isFile()) {
+    return readFileSync(path, "utf8").trim();
   }
-  for (const match of value.matchAll(/\$\{?(\w+)/g)) {
-    const name = match[1]!;
-    if (name !== self && pending.has(name)) {
-      return true;
-    }
-    if (seen.has(name)) {
-      continue;
-    }
-    seen.add(name);
-    if (dependsOnPending(environment[name], environment, pending, self, seen)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 // Based on https://github.com/motdotla/dotenv-expand
-function interpolate(
-  target: Record<string, any>,
-  source: Record<string, any> = {},
-  parse = (v: any) => v,
-  literals: Map<string, any> = new Map(),
-) {
+function interpolate(target: Record<string, any>, fileTargets: Set<string>) {
   // Resolve references against the raw values. Reading back values that were
   // already interpolated would expand escaped `\${VAR}` literals a second time,
   // making the result depend on key order.
   const raw = { ...target };
-  // Final values of already processed keys, reused as-is (never interpolated again).
-  // Literal values (read from `_FILE` references) are final from the start.
-  const resolvedValues = new Map<string, any>(literals);
+  // Final values of already processed keys, reused as-is (never interpolated again)
+  const resolvedValues = new Map<string, any>();
 
-  function getValue(key: string) {
-    // Source value 'wins' over target value
-    return source[key] === undefined ? raw[key] : source[key];
+  function resolveKey(key: string, parents: string[] = []): any {
+    if (resolvedValues.has(key)) {
+      return resolvedValues.get(key);
+    }
+    if (fileTargets.has(key)) {
+      // Only the path is interpolated, the file content is used as-is
+      const path = interpolate(raw[`${key}_FILE`], [...parents, key]);
+      return readFileReference(path) ?? raw[key];
+    }
+    return interpolate(raw[key], [...parents, key]);
   }
 
   function interpolate(value: unknown, parents: string[] = []): any {
@@ -327,9 +282,7 @@ function interpolate(
       }
 
       // Resolve recursive interpolations
-      let resolved = resolvedValues.has(ref.key)
-        ? resolvedValues.get(ref.key)
-        : interpolate(getValue(ref.key), [...parents, ref.key]);
+      let resolved = resolveKey(ref.key, parents);
 
       // Fallback to the default value (`${VAR:-default}` or `${VAR-default}`)
       if (
@@ -344,14 +297,18 @@ function interpolate(
       index = ref.end;
     }
 
-    return parse(result);
+    return result;
   }
 
+  for (const key of fileTargets) {
+    target[key] = resolveKey(key);
+    resolvedValues.set(key, target[key]);
+  }
   for (const key in target) {
-    if (literals.has(key)) {
+    if (fileTargets.has(key)) {
       continue;
     }
-    target[key] = interpolate(getValue(key));
+    target[key] = interpolate(raw[key]);
     resolvedValues.set(key, target[key]);
   }
 }
