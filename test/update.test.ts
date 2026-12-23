@@ -78,4 +78,108 @@ describe("update config file", () => {
     expect(res.configFile).toBe(r("./.tmp/.config/foo.bar.ts"));
     expect(existsSync(r("./.tmp/foo.bar.config.ts"))).toBe(false);
   });
+  it("update config returned by an arrow function", async () => {
+    await mkdir(tmpDir, { recursive: true });
+    await writeFile(r("./.tmp/arrow.config.ts"), "export default () => ({ test: true })");
+    await writeFile(
+      r("./.tmp/define-arrow.config.ts"),
+      "export default defineConfig((ctx) => ({ test: true }))",
+    );
+    for (const name of ["arrow", "define-arrow"]) {
+      await updateConfig({
+        cwd: tmpDir,
+        configFile: `${name}.config`,
+        onUpdate: (config) => {
+          config.test2 = false;
+        },
+      });
+    }
+    expect(await readFile(r("./.tmp/arrow.config.ts"), "utf8")).toMatchInlineSnapshot(`
+      "export default () => ({
+        test: true,
+        test2: false
+      })"
+    `);
+    expect(await readFile(r("./.tmp/define-arrow.config.ts"), "utf8")).toMatchInlineSnapshot(`
+      "export default defineConfig((ctx) => ({
+        test: true,
+        test2: false
+      }))"
+    `);
+  });
+  it("throw for a default export that is not an object", async () => {
+    const sources = {
+      "block-arrow": "export default () => { return { test: true } }",
+      identifier: "const config = { test: true }\nexport default config",
+    };
+    await mkdir(tmpDir, { recursive: true });
+    for (const [name, source] of Object.entries(sources)) {
+      await writeFile(r(`./.tmp/${name}.config.ts`), source);
+      let onUpdateCalled = false;
+      await expect(
+        updateConfig({
+          cwd: tmpDir,
+          configFile: `${name}.config`,
+          onUpdate: () => {
+            onUpdateCalled = true;
+          },
+        }),
+      ).rejects.toThrow("Unsupported default export");
+      expect(onUpdateCalled).toBe(false);
+      expect(await readFile(r(`./.tmp/${name}.config.ts`), "utf8")).toBe(source);
+      // Without `onUpdate` nothing is edited, so any default export is accepted
+      await expect(
+        updateConfig({ cwd: tmpDir, configFile: `${name}.config` }),
+      ).resolves.toMatchObject({ created: false });
+    }
+  });
+  it("update array, call, new and await default exports", async () => {
+    await mkdir(tmpDir, { recursive: true });
+    const cases = {
+      array: ["export default [{ a: 1 }]", (config: any) => config.push({ b: 2 })],
+      "define-array": [
+        "export default defineConfig([{ a: 1 }])",
+        (config: any) => config.push({ b: 2 }),
+      ],
+      "arrow-array": ["export default () => [{ a: 1 }]", (config: any) => config.push({ b: 2 })],
+      "nested-call": [
+        "export default defineConfig(withFoo({ a: 1 }))",
+        (config: any) => {
+          config.$args[0].b = 2;
+        },
+      ],
+      new: [
+        "export default new Foo({ a: 1 })",
+        (config: any) => {
+          config.$args[0].b = 2;
+        },
+      ],
+      await: [
+        "export default await defineConfig({ a: 1 })",
+        (config: any) => {
+          config.$argument.$args[0].b = 2;
+        },
+      ],
+    } as const;
+    const results: Record<string, string> = {};
+    for (const [name, [source, onUpdate]] of Object.entries(cases)) {
+      await writeFile(r(`./.tmp/${name}.config.ts`), source);
+      await updateConfig({
+        cwd: tmpDir,
+        configFile: `${name}.config`,
+        onUpdate: (config) => void onUpdate(config),
+      });
+      results[name] = (await readFile(r(`./.tmp/${name}.config.ts`), "utf8")).replace(/\s+/g, " ");
+    }
+    expect(results).toMatchInlineSnapshot(`
+      {
+        "array": "export default [{ a: 1 }, { b: 2 }];",
+        "arrow-array": "export default () => [{ a: 1 }, { b: 2 }]",
+        "await": "export default await defineConfig({ a: 1, b: 2 })",
+        "define-array": "export default defineConfig([{ a: 1 }, { b: 2 }])",
+        "nested-call": "export default defineConfig(withFoo({ a: 1, b: 2 }))",
+        "new": "export default new Foo({ a: 1, b: 2 })",
+      }
+    `);
+  });
 });

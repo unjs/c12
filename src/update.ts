@@ -6,6 +6,15 @@ import { dirname, extname } from "node:path";
 
 const UPDATABLE_EXTS = [".js", ".ts", ".mjs", ".cjs", ".mts", ".cts"] as const;
 
+// Magicast proxy types that can be edited, directly or via `$args` / `$argument`
+const UPDATABLE_TYPES = new Set([
+  "object",
+  "array",
+  "function-call",
+  "new-expression",
+  "await-expression",
+]);
+
 /**
  * @experimental Update a config file or create a new one.
  */
@@ -51,8 +60,16 @@ export async function updateConfig(opts: UpdateConfigOptions): Promise<UpdateCon
   if (!defaultExport) {
     throw new Error("Default export is missing in the config file!");
   }
-  const configObj =
-    defaultExport.$type === "function-call" ? defaultExport.$args[0] : defaultExport;
+  let configObj = defaultExport.$type === "function-call" ? defaultExport.$args[0] : defaultExport;
+  // `(ctx) => ({ ... })`, optionally wrapped in `defineConfig()`
+  if (configObj?.$type === "arrow-function-expression") {
+    configObj = configObj.$body;
+  }
+  if (opts.onUpdate && !UPDATABLE_TYPES.has(configObj?.$type)) {
+    throw new Error(
+      `Unsupported default export in ${configFile}: expected an object or array literal, or an arrow function directly returning one, optionally wrapped in \`defineConfig()\`.`,
+    );
+  }
 
   await opts.onUpdate?.(configObj);
 
