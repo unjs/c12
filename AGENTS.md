@@ -11,12 +11,14 @@ src/
 ├── loader.ts     # Core config loading logic (~450 LoC)
 ├── watch.ts      # Native `node:fs` watcher with HMR support (~400 LoC)
 ├── dotenv.ts     # .env file parsing and interpolation (~235 LoC)
-└── update.ts     # Programmatic config file creation/update (~130 LoC)
+├── update.ts     # Programmatic config file creation/update (~130 LoC)
+└── edit.ts       # Format-preserving source editor used by update.ts (~550 LoC)
 
 test/
 ├── loader.test.ts   # Config loader tests (fixture-based)
 ├── dotenv.test.ts   # Dotenv parsing/interpolation tests
 ├── update.test.ts   # Config update tests
+├── edit.test.ts     # Config source editor tests
 ├── watch.test.ts    # watchConfig tests (temp dir)
 └── fixture/         # Real config files for testing
 ```
@@ -36,9 +38,10 @@ Two build entry points: `./dist/index.mjs` (main) and `./dist/update.mjs` (updat
 
 ### Key Design Patterns
 
-- **Lazy loading** — Optional deps (`giget`, `jiti`, `dotenv`, `magicast`) imported on demand
+- **Lazy loading** — Optional deps (`giget`, `jiti`, `dotenv`, `oxbox`) imported on demand
 - **Deep merge** via `defu` — Layers are merged bottom-up with `defu`
 - **Environment overrides** — `$test`, `$development`, `$production` keys auto-applied based on env
+- **Config editing** — `updateConfig()` exposes the `oxbox` AST as plain values, then diffs them and rewrites only the changed source ranges (`src/edit.ts`); output is re-parsed before writing
 - **Remote extends** — Config can extend from GitHub/GitLab/npm via `giget`
 - **Layer dedupe** — Each extended layer is loaded once per `loadConfig` call (first occurrence wins), keyed by config file real path, giget source string, or resolver `configFile`/`cwd`; opt out with `extend: { dedupe: false }`
 - **Dynamic config** — Supports `export default (ctx) => ({ ... })` functions
@@ -63,7 +66,7 @@ Two build entry points: `./dist/index.mjs` (main) and `./dist/update.mjs` (updat
 | `giget`    | Remote git extends                |
 | `jiti`     | Legacy/CJS TypeScript loading     |
 | `dotenv`   | `.env` parsing on Node <20.6      |
-| `magicast` | `updateConfig()` AST modification |
+| `oxbox`    | `updateConfig()` parsing          |
 
 ## Public API
 

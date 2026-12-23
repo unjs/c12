@@ -41,9 +41,9 @@
     "expect-type": "^1.4.0",
     "giget": "^3.3.1",
     "jiti": "^2.7.0",
-    "magicast": "^0.5.5",
     "obuild": "^0.4.45",
     "ohash": "^2.0.12",
+    "oxbox": "^0.1.0",
     "oxfmt": ">=0.76.0",
     "oxlint": "^1.91.0",
     "perfect-debounce": "^2.1.0",
@@ -54,13 +54,13 @@
     "dotenv": "*",
     "giget": ">=3.3.1",
     "jiti": "*",
-    "magicast": "*"
+    "oxbox": ">=0.1.0"
   },
   "peerDependenciesMeta": {
     "dotenv": {
       "optional": true
     },
-    "magicast": {
+    "oxbox": {
       "optional": true
     },
     "jiti": {

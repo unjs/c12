@@ -25,7 +25,7 @@ c12 (pronounced as /siːtwelv/, like c-twelve) is a smart configuration loader.
 - [Extends configurations](https://github.com/unjs/c12#extending-configuration) from multiple local or git sources
 - Overwrite with [environment-specific configuration](#environment-specific-configuration)
 - Config watcher with auto-reload and HMR support
-- Create or update configuration files with [magicast](https://github.com/unjs/magicast)
+- Create or update configuration files with [oxbox](https://github.com/unjs/oxbox)
 
 ## 🦴 Used by
 
@@ -627,11 +627,11 @@ console.log("initial config", config.config);
 
 Update or create a new configuration files.
 
-Add `magicast` peer dependency:
+Add `oxbox` peer dependency:
 
 ```sh
 # ✨ Auto-detect
-npx nypm install -D magicast
+npx nypm install -D oxbox
 ```
 
 Import util from `c12/update`
@@ -655,6 +655,8 @@ console.log(`Config file ${created ? "created" : "updated"} in ${configFile}`);
 ```
 
 The default export can be an object or array literal, or an arrow function directly returning one (`(ctx) => ({ ... })`), optionally wrapped in `defineConfig()`. With `onUpdate`, shapes that cannot be edited, such as functions with a block body or variable references (`export default config`), throw an error.
+
+`onUpdate` receives plain objects and arrays. Only the parts you change are rewritten, so formatting and comments of everything else are preserved. Values that are not static (functions, variables, spreads, ...) are read-only placeholders (with their source as `code`) that can be moved, replaced, or removed. For function calls, arguments can be edited using `$args` (example: `config.plugins[0].$args[0].foo = true`).
 
 ## Configuration functions
 
@@ -689,6 +691,7 @@ Loading TypeScript files is significantly faster (on cold cache) — simple TS c
 - If you need extends feature with remote/git source, install giget as a peer dependency ([docs](#extending-config-layer-from-remote-sources)).
 - `watchConfig` now uses native `node:fs` watching. The `chokidar` peer dependency and `chokidarOptions` option are removed (#260).
 - If you need legacy TypeScript support (mixed ESM/CJS, no import extensions, etc.), install jiti as a peer dependency (c12 automatically falls back) or provide a [custom import config](#import).
+- `updateConfig` now uses [oxbox](https://github.com/unjs/oxbox) instead of `magicast`. Install `oxbox` as a peer dependency. The `magicast` option is removed, and `onUpdate` receives plain values instead of magicast proxies (`$ast`, `$type` and magicast `builders` / `helpers` are not supported).
 - Dotenv parsing now uses native runtime features (see #296). You might need to add dotenv as a peer dependency only for legacy/Deno support.
 
 ## Contribution

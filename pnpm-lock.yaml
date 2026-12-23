@@ -54,15 +54,15 @@ importers:
       jiti:
         specifier: ^2.7.0
         version: 2.7.0
-      magicast:
-        specifier: ^0.5.5
-        version: 0.5.5
       obuild:
         specifier: ^0.4.45
         version: 0.4.45(dotenv@18.0.9)(giget@3.3.1)(jiti@2.7.0)(magicast@0.5.5)(typescript@7.0.2)
       ohash:
         specifier: ^2.0.12
         version: 2.0.12
+      oxbox:
+        specifier: ^0.1.0
+        version: 0.1.0
       oxfmt:
         specifier: '>=0.76.0'
         version: 0.77.0
@@ -1690,6 +1690,9 @@ packages:
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
+
+  oxbox@0.1.0:
+    resolution: {integrity: sha512-bbVmKhWbqvqe7vgyB6TVDoNKLz4KS9a8vkJzBZ1BvAOigGfnp+Maloe4e58gy5irARv4yr2ITvvyCE2GQmS4Mw==}
 
   oxfmt@0.77.0:
     resolution: {integrity: sha512-3bPDJwLZf4i6dOaQS+6GOI/YUFTHNif7qw4nknbZyzdB0uws57tD8jA/GLGC9J7kjyf6d/eVWm73b43VeMUqGw==}
@@ -3572,6 +3575,8 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
       word-wrap: 1.2.5
+
+  oxbox@0.1.0: {}
 
   oxfmt@0.77.0:
     dependencies:
