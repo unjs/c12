@@ -17,6 +17,7 @@ test/
 ├── loader.test.ts   # Config loader tests (fixture-based)
 ├── dotenv.test.ts   # Dotenv parsing/interpolation tests
 ├── update.test.ts   # Config update tests
+├── inline-extends.test.ts # Inline configs in `extends`
 ├── watch.test.ts    # watchConfig tests (temp dir)
 └── fixture/         # Real config files for testing
 ```
@@ -40,7 +41,8 @@ Two build entry points: `./dist/index.mjs` (main) and `./dist/update.mjs` (updat
 - **Deep merge** via `defu` — Layers are merged bottom-up with `defu`
 - **Environment overrides** — `$test`, `$development`, `$production` keys auto-applied based on env
 - **Remote extends** — Config can extend from GitHub/GitLab/npm via `giget`
-- **Layer dedupe** — Each extended layer is loaded once per `loadConfig` call (first occurrence wins), keyed by config file real path, giget source string, or resolver `configFile`/`cwd`; opt out with `extend: { dedupe: false }`
+- **Inline extends** — `extends` items can be config objects, functions, promises or module namespaces; nested relative sources resolve from the including config's `cwd`. `{ source, options }` is a reference, not a config
+- **Layer dedupe** — Each extended layer is loaded once per `loadConfig` call (first occurrence wins), keyed by config file real path, giget source string, resolver `configFile`/`cwd`, or object/function identity for inline configs; opt out with `extend: { dedupe: false }`
 - **Dynamic config** — Supports `export default (ctx) => ({ ... })` functions
 - **Schema validation** — Optional `schema` ([Standard Schema](https://standardschema.dev)) validates the final merged config once; output replaces `config`
 - **ESM cache busting** — Native `import()` with incrementing query string `_${++counter}`; on Bun (which ignores the query) the file's `require.cache` entry is also deleted

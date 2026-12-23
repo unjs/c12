@@ -74,6 +74,65 @@ describe("inline extends", () => {
     expect(Object.keys(base)).toEqual(["a", "$meta", "extends"]);
   });
 
+  it("merges a shared base only once", async () => {
+    const base = { list: ["base"] };
+    const fn = () => ({ list: ["fn"] });
+    const extend = [
+      { a: 1, extends: [base, fn] },
+      { b: 1, extends: [() => base, fn] },
+    ];
+    const { config, layers } = await load({ extends: extend });
+    expect(config).toEqual({ a: 1, b: 1, list: ["base", "fn"] });
+    expect(layers!.filter((l) => l.config?.list)).toHaveLength(2);
+
+    const { config: dup } = await load({ extends: extend }, { extend: { dedupe: false } });
+    expect(dup.list).toHaveLength(4);
+  });
+
+  it("merges a base shared between config files only once", async () => {
+    const { config } = await load({ extends: ["../inline/a", "../inline/b"] });
+    expect(config).toEqual({ a: 1, b: 1, list: ["base"], sibling: true });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("does not recurse on circular configs", async () => {
+    const circular: Record<string, any> = { a: 1 };
+    circular.extends = [circular];
+    expect((await load({ extends: [circular] })).config).toEqual({ a: 1 });
+  });
+
+  it("extends from promises and modules", async () => {
+    const { config } = await load({
+      extends: [
+        Promise.resolve({ a: 1 }),
+        import("./fixture/inline/base.mts"),
+        () => import("./fixture/inline/b/missing.config.mts"),
+      ],
+    });
+    expect(config).toEqual({ a: 1, b: 1, list: ["base"] });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("supports `source` with an inline config", async () => {
+    const { config, layers } = await load({
+      extends: { source: { a: 1 }, options: { meta: { name: "ref" } } },
+    });
+    expect(config).toEqual({ a: 1 });
+    expect(layers!.at(-1)!.meta).toEqual({ name: "ref" });
+  });
+
+  it("warns for source options passed as a separate item", async () => {
+    await load({ extends: ["./base.json", { auth: "SECRET", install: true }] });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain("auth, install");
+    expect(warn.mock.calls[0]![0]).not.toContain("SECRET");
+
+    warn.mockClear();
+    await load({ extends: ["./base.json", { auth: "x", other: 1 }] });
+    await load({ extends: [["./base.json", { auth: "x" }]] });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it("warns for invalid sources", async () => {
     const { config } = await load({ a: 1, extends: [42, () => undefined, () => [1]] });
     expect(config).toEqual({ a: 1 });
