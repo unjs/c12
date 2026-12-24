@@ -196,6 +196,21 @@ describe("update config file", () => {
     expect(env.API_KEY).toBe("fallback-secret");
   });
 
+  it("should not duplicate surrounding text for guarded _FILE self-references", async () => {
+    await mkdir(r("fallback"), { recursive: true });
+    await writeFile(r("fallback/api_key"), "fallback-secret");
+    await writeFile(r(".env"), `API_KEY_FILE=\${API_KEY_FILE:-${r("fallback")}}/api_key`);
+
+    const env = await loadDotenv({
+      cwd: tmpDir,
+      env: {},
+      interpolate: true,
+      expandFileReferences: true,
+    });
+    expect(env.API_KEY_FILE).toBe(r("fallback/api_key"));
+    expect(env.API_KEY).toBe("fallback-secret");
+  });
+
   it("should read _FILE references again when loading again", async () => {
     await writeFile(r(".env"), `DB_PASSWORD_FILE=${r(".secret")}`);
 
@@ -572,6 +587,38 @@ describe("dotenv interpolation", () => {
     warn.mockRestore();
   });
 
+  it("does not duplicate surrounding text for guarded self references", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(
+      await loadEnv(
+        [
+          "OTHER_BEFORE=$API_URL",
+          "API_URL=https://${API_URL:-localhost}/api",
+          "OTHER_AFTER=$API_URL",
+          "TAG=v-${TAG-0}-rc",
+        ].join("\n"),
+      ),
+    ).toEqual({
+      OTHER_BEFORE: "https://localhost/api",
+      API_URL: "https://localhost/api",
+      OTHER_AFTER: "https://localhost/api",
+      TAG: "v-0-rc",
+    });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("warns with the starting key for direct self references", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await loadEnv("SELF=prefix_${SELF}")).toEqual({
+      SELF: "",
+    });
+    expect(warn).toHaveBeenCalledWith(
+      "Please avoid recursive environment variables ( loop: SELF > SELF )",
+    );
+    warn.mockRestore();
+  });
+
   it("warns and resolves to an empty value for recursive variables", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await loadEnv(["A=${B}", "B=${A}"].join("\n"))).toMatchInlineSnapshot(`
@@ -581,7 +628,7 @@ describe("dotenv interpolation", () => {
       }
     `);
     expect(warn).toHaveBeenCalledWith(
-      "Please avoid recursive environment variables ( loop: B > A > B )",
+      "Please avoid recursive environment variables ( loop: A > B > A )",
     );
     warn.mockRestore();
   });
