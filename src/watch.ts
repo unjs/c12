@@ -8,7 +8,7 @@ import type {
   ResolvedConfig,
   LoadConfigOptions,
 } from "./types.ts";
-import { SUPPORTED_EXTENSIONS, loadConfig } from "./loader.ts";
+import { SUPPORTED_EXTENSIONS, loadConfigWithOptions, normalizeLoadOptions } from "./loader.ts";
 
 type DiffEntries = ReturnType<typeof diff>;
 
@@ -47,11 +47,10 @@ export async function watchConfig<
   T extends UserInputConfig = UserInputConfig,
   MT extends ConfigLayerMeta = ConfigLayerMeta,
 >(options: WatchConfigOptions<T, MT>): Promise<ConfigWatcher<T, MT>> {
-  let config = await loadConfig<T, MT>(options);
+  const loadOptions = normalizeLoadOptions<T, MT>(options);
+  let config = await loadConfigWithOptions<T, MT>(loadOptions);
+  const { configFile, rcFile, packageJson } = loadOptions.options;
 
-  const configName = options.name || "config";
-  const configFileName =
-    options.configFile ?? (options.name === "config" ? "config" : `${options.name}.config`);
   const watchingFiles = [
     ...new Set(
       // Always include root cwd so config files created later are detected
@@ -59,18 +58,14 @@ export async function watchConfig<
         .filter((l) => l.cwd)
         .flatMap((l) => [
           ...SUPPORTED_EXTENSIONS.flatMap((ext) => [
-            resolve(l.cwd!, configFileName + ext),
-            resolve(l.cwd!, ".config", configFileName + ext),
-            resolve(l.cwd!, ".config", configFileName.replace(/\.config$/, "") + ext),
+            resolve(l.cwd!, configFile + ext),
+            resolve(l.cwd!, ".config", configFile + ext),
+            resolve(l.cwd!, ".config", configFile.replace(/\.config$/, "") + ext),
           ]),
           l.source && resolve(l.cwd!, l.source),
           // TODO: Support watching rc from home and workspace
-          options.rcFile &&
-            resolve(
-              l.cwd!,
-              typeof options.rcFile === "string" ? options.rcFile : `.${configName}rc`,
-            ),
-          options.packageJson && resolve(l.cwd!, "package.json"),
+          rcFile && resolve(l.cwd!, rcFile),
+          packageJson && resolve(l.cwd!, "package.json"),
         ])
         .filter(Boolean),
     ),
@@ -92,7 +87,14 @@ export async function watchConfig<
       }
       const oldConfig = config;
       try {
-        config = await loadConfig(options);
+        config = await loadConfigWithOptions<T, MT>({
+          ...loadOptions,
+          options: {
+            ...loadOptions.options,
+            // dotenv may define NODE_ENV after startup normalization
+            envName: loadOptions.options.envName ?? process.env.NODE_ENV,
+          },
+        });
       } catch (error) {
         console.warn(`Failed to load config ${events.map((e) => e[0]).join(", ")}\n${error}`);
         return;

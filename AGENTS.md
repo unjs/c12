@@ -40,6 +40,7 @@ Two build entry points: `./dist/index.mjs` (main) and `./dist/update.mjs` (updat
 - **Lazy loading** — Optional deps (`giget`, `jiti`, `dotenv`, `magicast`) imported on demand
 - **Deep merge** via `defu` — Layers are merged bottom-up with `defu`
 - **Environment overrides** — `$test`, `$development`, `$production` keys auto-applied based on env
+- **Alternate config sets** — `<NAME>_APPNAME` changes the derived config and RC filenames and the implicit `package.json` key. `<NAME>_APPNAME_CONFIG` overrides the file selection; `<NAME>_APPNAME_PACKAGE` overrides the package key. The watcher uses the same selections for its lifetime.
 - **Remote extends** — Config can extend from GitHub/GitLab/npm via `giget`
 - **Inline extends** — `extends` items can be config objects, functions, promises or module namespaces; nested relative sources resolve from the including config's `cwd`. `{ source, options }` is a reference, not a config
 - **Layer dedupe** — Each extended layer is loaded once per `loadConfig` call (first occurrence wins), keyed by config file real path, giget source string, resolver `configFile`/`cwd`, or object/function identity for inline configs; opt out with `extend: { dedupe: false }`
