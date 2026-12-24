@@ -236,7 +236,11 @@ function interpolate(target: Record<string, any>, fileTargets: Set<string>) {
     }
     const loopCutsBefore = loopCuts;
     const isFile = fileTargets.has(key);
-    let value = interpolate(raw[isFile ? `${key}_FILE` : key], [...parents, key]);
+    const valueKey = isFile ? `${key}_FILE` : key;
+    let value = interpolate(
+      raw[valueKey],
+      isFile ? [...parents, key, valueKey] : [...parents, key],
+    );
     if (isFile) {
       // Only the path is interpolated, the file content is used as-is
       value = readFileReference(value) ?? raw[key];
@@ -316,7 +320,7 @@ function interpolate(target: Record<string, any>, fileTargets: Set<string>) {
     if (fileTargets.has(key)) {
       continue;
     }
-    target[key] = interpolate(raw[key]);
+    target[key] = resolveKey(key);
     resolvedValues.set(key, target[key]);
   }
 }
