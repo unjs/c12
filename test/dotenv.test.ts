@@ -523,6 +523,9 @@ describe("dotenv interpolation", () => {
         [
           "SET=value",
           "UNTERMINATED=${SET:-",
+          "UNTERMINATED_REF=${SET",
+          "INVALID_REF=${SET!}",
+          "ALT_REF=${SET:+alt}",
           "EMPTY_REF=${}",
           "NO_KEY=${:-x}",
           "LONE_DOLLAR=$",
@@ -530,11 +533,14 @@ describe("dotenv interpolation", () => {
       ),
     ).toMatchInlineSnapshot(`
       {
+        "ALT_REF": "\${SET:+alt}",
         "EMPTY_REF": "\${}",
+        "INVALID_REF": "\${SET!}",
         "LONE_DOLLAR": "$",
         "NO_KEY": "\${:-x}",
         "SET": "value",
         "UNTERMINATED": "\${SET:-",
+        "UNTERMINATED_REF": "\${SET",
       }
     `);
   });
