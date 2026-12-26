@@ -539,6 +539,36 @@ describe("dotenv interpolation", () => {
     `);
   });
 
+  it("keeps unclosed and malformed braced references as-is", async () => {
+    expect(
+      await loadEnv(
+        [
+          "A=hello",
+          "UNCLOSED=${A",
+          "UNCLOSED_TAIL=${A/bar",
+          "INVALID_CHAR=${A bar}",
+          "UNSUPPORTED_OP=${A+bar}",
+          "EMPTY=${}",
+          "VALID=${A}bar",
+          "TRAILING_BRACE=${A}}bar",
+          'JSON={"a":${A}}',
+        ].join("\n"),
+      ),
+    ).toMatchInlineSnapshot(`
+      {
+        "A": "hello",
+        "EMPTY": "\${}",
+        "INVALID_CHAR": "\${A bar}",
+        "JSON": "{"a":hello}",
+        "TRAILING_BRACE": "hello}bar",
+        "UNCLOSED": "\${A",
+        "UNCLOSED_TAIL": "\${A/bar",
+        "UNSUPPORTED_OP": "\${A+bar}",
+        "VALID": "hellobar",
+      }
+    `);
+  });
+
   it("does not mangle `$` replacement patterns within values", async () => {
     expect(await loadEnv(["AMP=$&", "REF=${AMP}", "BASE_DIR=/test", "STRAY=$BASE_DIR}"].join("\n")))
       .toMatchInlineSnapshot(`

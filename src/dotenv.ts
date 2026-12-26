@@ -377,9 +377,6 @@ function parseRef(input: string, start: number): EnvRef | undefined {
     }
     return { key, operator, defaultValue: defaultValue.value, end: defaultValue.end };
   }
-
-  // Unterminated `${VAR`
-  return { key, end: index };
 }
 
 /** Read a default value up to the (nesting aware) closing brace. */
