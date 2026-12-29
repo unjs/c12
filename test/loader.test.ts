@@ -733,6 +733,19 @@ describe("loader", () => {
     });
   });
 
+  it.each(["./json/test.config.json", "./json/test.config"])(
+    "extends a relative file in a subdirectory: %s (#57)",
+    async (source) => {
+      const { config, layers } = await loadConfig({
+        cwd: r("./fixture"),
+        overrides: { extends: [source] },
+      });
+
+      expect(config).toMatchObject({ loadedFromJSON: true, baseKey: true });
+      expect(layers?.find((l) => l.source === source)?.cwd).toBe(r("./fixture/json"));
+    },
+  );
+
   it("extends from a directory whose name contains multiple dots (#278)", async () => {
     const { config, layers } = await loadConfig({
       name: "test",
