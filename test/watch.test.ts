@@ -48,6 +48,20 @@ describe("watchConfig", () => {
     expect(events).toContainEqual({ type: "updated", path: "<tmp>/test.config.json" });
   });
 
+  it("watches the resolved file of a relative config layer (#57)", async () => {
+    await mkdir(r("layers"));
+    await writeFile(r("layers/custom.json"), JSON.stringify({ foo: 1 }));
+    await writeFile(r("test.config.json"), JSON.stringify({ extends: ["./layers/custom.json"] }));
+    const config = await setup();
+    expect(config.config.foo).toBe(1);
+    expect(config.watchingFiles).toContain(r("layers/custom.json"));
+    expect(config.watchingFiles).not.toContain(r("layers/layers/custom.json"));
+
+    await writeFile(r("layers/custom.json"), JSON.stringify({ foo: 2 }));
+    await vi.waitFor(() => expect(config.config.foo).toBe(2));
+    expect(events).toContainEqual({ type: "updated", path: "<tmp>/layers/custom.json" });
+  });
+
   it("detects created and removed files", async () => {
     const config = await setup();
     expect(config.config.foo).toBeUndefined();

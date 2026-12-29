@@ -63,7 +63,7 @@ export async function watchConfig<
             resolve(l.cwd!, ".config", configFileName + ext),
             resolve(l.cwd!, ".config", configFileName.replace(/\.config$/, "") + ext),
           ]),
-          l.source && resolve(l.cwd!, l.source),
+          l.source && resolve(l.cwd!, l.configFile || l.source),
           // TODO: Support watching rc from home and workspace
           options.rcFile &&
             resolve(
