@@ -58,7 +58,8 @@ export interface DotenvOptions {
    * sensitive values are mounted as files.
    *
    * With `interpolate`, the file path can reference other variables, and the
-   * file content is used verbatim (it is not interpolated).
+   * file content is used verbatim (it is not interpolated). Relative paths
+   * are resolved against `cwd`, like the `.env` file itself.
    *
    * @default false
    *
@@ -172,10 +173,10 @@ export async function loadDotenv(options: DotenvOptions): Promise<Env> {
   }
 
   if (options.interpolate) {
-    interpolate(environment, fileTargets);
+    interpolate(environment, fileTargets, cwd);
   } else {
     for (const key of fileTargets) {
-      environment[key] = readFileReference(environment[`${key}_FILE`]) ?? environment[key];
+      environment[key] = readFileReference(environment[`${key}_FILE`], cwd) ?? environment[key];
     }
   }
 
@@ -213,14 +214,17 @@ async function readEnvFile(path: string, parse?: DotenvParseFn): Promise<Record<
 }
 
 /** Read the trimmed content of a `_FILE` reference (`undefined` if there is no such file). */
-function readFileReference(path: string | undefined): string | undefined {
-  if (path && statSync(path, { throwIfNoEntry: false })?.isFile()) {
-    return readFileSync(path, "utf8").trim();
+function readFileReference(path: string | undefined, cwd: string): string | undefined {
+  // Relative paths are resolved against the dotenv cwd, not `process.cwd()`,
+  // so a `.env` loaded from another directory finds its sibling secret files.
+  const resolved = path && resolve(cwd, path);
+  if (resolved && statSync(resolved, { throwIfNoEntry: false })?.isFile()) {
+    return readFileSync(resolved, "utf8").trim();
   }
 }
 
 // Based on https://github.com/motdotla/dotenv-expand
-function interpolate(target: Record<string, any>, fileTargets: Set<string>) {
+function interpolate(target: Record<string, any>, fileTargets: Set<string>, cwd: string) {
   // Resolve references against the raw values. Reading back values that were
   // already interpolated would expand escaped `\${VAR}` literals a second time,
   // making the result depend on key order.
@@ -239,7 +243,7 @@ function interpolate(target: Record<string, any>, fileTargets: Set<string>) {
     let value = interpolate(raw[isFile ? `${key}_FILE` : key], [...parents, key]);
     if (isFile) {
       // Only the path is interpolated, the file content is used as-is
-      value = readFileReference(value) ?? raw[key];
+      value = readFileReference(value, cwd) ?? raw[key];
     }
     if (loopCuts === loopCutsBefore) {
       resolvedValues.set(key, value);

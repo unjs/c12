@@ -76,6 +76,27 @@ describe("update config file", () => {
     delete process.env.TEST_SECRET_FILE;
   });
 
+  it("should resolve relative _FILE paths against the dotenv cwd", async () => {
+    await mkdir(r("secrets"), { recursive: true });
+    await writeFile(r("secrets/api_key"), "relative-secret");
+    await writeFile(r(".env"), "API_KEY_FILE=secrets/api_key");
+
+    const env = await loadDotenv({
+      cwd: tmpDir,
+      env: {},
+      interpolate: true,
+      expandFileReferences: true,
+    });
+    expect(env.API_KEY).toBe("relative-secret");
+
+    const envWithoutInterpolation = await loadDotenv({
+      cwd: tmpDir,
+      env: {},
+      expandFileReferences: true,
+    });
+    expect(envWithoutInterpolation.API_KEY).toBe("relative-secret");
+  });
+
   it("should not interpolate the content of _FILE references", async () => {
     await writeFile(r(".secret"), "pa\\$s${HOME}word$USER");
     await writeFile(
