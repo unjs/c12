@@ -168,6 +168,30 @@ describe("watchConfig", () => {
     },
   );
 
+  it
+    .skipIf(process.platform === "win32")
+    .each(["./layers/custom.config.json", "./layers/custom.config"])(
+    "follows a replaced symlink for the extended file %s (#57)",
+    async (source) => {
+      await mkdir(r("layers"));
+      await mkdir(r("shared"));
+      await writeFile(r("shared/a.json"), JSON.stringify({ foo: 1 }));
+      await writeFile(r("shared/b.json"), JSON.stringify({ foo: 2 }));
+      await symlink(r("shared/a.json"), r("layers/custom.config.json"));
+      await writeFile(r("test.config.json"), JSON.stringify({ extends: [source] }));
+      const config = await setup();
+      expect(config.config.foo).toBe(1);
+      expect(config.watchingFiles).toContain(r("layers/custom.config.json"));
+
+      await symlink(r("shared/b.json"), r("layers/next.json"));
+      await rename(r("layers/next.json"), r("layers/custom.config.json"));
+      await vi.waitFor(() => expect(config.config.foo).toBe(2));
+
+      await writeFile(r("shared/b.json"), JSON.stringify({ foo: 3 }));
+      await vi.waitFor(() => expect(config.config.foo).toBe(3));
+    },
+  );
+
   it("coalesces events within debounce window", async () => {
     const config = await setup({ debounce: 200 });
     await writeFile(r("test.config.json"), JSON.stringify({ foo: 1 }));
