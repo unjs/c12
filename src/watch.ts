@@ -63,7 +63,7 @@ export async function watchConfig<
             resolve(l.cwd!, ".config", configFileName + ext),
             resolve(l.cwd!, ".config", configFileName.replace(/\.config$/, "") + ext),
           ]),
-          l.source && resolve(l.cwd!, l.source),
+          l.source && layerWatchPath(l.cwd!, l.source, l.configFile),
           // TODO: Support watching rc from home and workspace
           options.rcFile &&
             resolve(
@@ -165,6 +165,29 @@ export async function watchConfig<
 }
 
 // --- Internal ---
+
+function layerWatchPath(cwd: string, source: string, configFile?: string) {
+  const file = resolve(cwd, configFile || source);
+  // cwd already includes the source directory. Watch the link so syncLink can follow replacements.
+  const path = resolve(cwd, basename(source));
+  for (const ext of ["", ...SUPPORTED_EXTENSIONS]) {
+    const candidate = path + ext;
+    if (candidate === file) {
+      return file;
+    }
+    try {
+      if (
+        lstatSync(candidate, { throwIfNoEntry: false })?.isSymbolicLink() &&
+        resolve(realpathSync(candidate)) === file
+      ) {
+        return candidate;
+      }
+    } catch {
+      // The link may have disappeared since loading.
+    }
+  }
+  return file;
+}
 
 function mergeEventType(
   prev: WatchEventType | undefined,
