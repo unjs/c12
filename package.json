@@ -26,33 +26,33 @@
   "dependencies": {
     "confbox": "^0.3.2",
     "defu": "^6.1.7",
-    "exsolve": "^1.2.0",
+    "exsolve": "^1.3.1",
     "pathe": "^2.0.3",
     "pkg-types": "^2.4.0",
     "rc9": "^3.1.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "automd": "^0.4.3",
     "changelogen": "^0.6.2",
-    "dotenv": "^18.0.9",
+    "dotenv": "^18.0.10",
     "eslint-config-unjs": "^0.6.2",
     "expect-type": "^1.4.0",
-    "giget": "^3.3.1",
+    "giget": "^3.3.2",
     "jiti": "^2.7.0",
-    "magicast": "^0.5.5",
-    "obuild": "^0.4.45",
+    "magicast": "^0.6.1",
+    "obuild": "^0.4.46",
     "ohash": "^2.0.12",
-    "oxfmt": ">=0.76.0",
-    "oxlint": "^1.91.0",
+    "oxfmt": ">=0.85.0",
+    "oxlint": "^1.100.0",
     "perfect-debounce": "^2.1.0",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "dotenv": "*",
-    "giget": ">=3.3.1",
+    "giget": ">=3.3.2",
     "jiti": "*",
     "magicast": "*"
   },
@@ -70,5 +70,5 @@
       "optional": true
     }
   },
-  "packageManager": "pnpm@11.28.11"
+  "packageManager": "pnpm@11.29.1"
 }
