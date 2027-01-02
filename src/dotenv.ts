@@ -172,7 +172,9 @@ export async function loadDotenv(options: DotenvOptions): Promise<Env> {
   }
 
   if (options.interpolate) {
-    interpolate(environment, fileTargets);
+    // Values of the given environment are final, only `.env` values are interpolated
+    const literalKeys = Object.keys(options.env || {}).filter((key) => !dotenvVars.has(key));
+    interpolate(environment, fileTargets, literalKeys);
   } else {
     for (const key of fileTargets) {
       environment[key] = readFileReference(environment[`${key}_FILE`]) ?? environment[key];
@@ -220,13 +222,19 @@ function readFileReference(path: string | undefined): string | undefined {
 }
 
 // Based on https://github.com/motdotla/dotenv-expand
-function interpolate(target: Record<string, any>, fileTargets: Set<string>) {
+function interpolate(
+  target: Record<string, any>,
+  fileTargets: Set<string>,
+  literalKeys: string[],
+) {
   // Resolve references against the raw values. Reading back values that were
   // already interpolated would expand escaped `\${VAR}` literals a second time,
   // making the result depend on key order.
   const raw = { ...target };
   // Final values of already processed keys, reused as-is (never interpolated again)
-  const resolvedValues = new Map<string, any>();
+  const resolvedValues = new Map<string, any>(
+    literalKeys.filter((key) => !fileTargets.has(key)).map((key) => [key, raw[key]]),
+  );
   // Number of loops cut so far. A value resolved through a cut depends on its parents.
   let loopCuts = 0;
 
@@ -316,7 +324,7 @@ function interpolate(target: Record<string, any>, fileTargets: Set<string>) {
     if (fileTargets.has(key)) {
       continue;
     }
-    target[key] = interpolate(raw[key]);
+    target[key] = resolvedValues.has(key) ? resolvedValues.get(key) : interpolate(raw[key]);
     resolvedValues.set(key, target[key]);
   }
 }

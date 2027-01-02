@@ -356,6 +356,19 @@ describe("dotenv interpolation", () => {
     expect(await loadEnv([lines[2], lines[0], lines[1]].join("\n"))).toEqual(expected);
   });
 
+  it("does not interpolate values of the given environment", async () => {
+    await writeFile(join(tmpDir, ".env"), "URL=postgres://u:${PASSWORD}@db");
+
+    const env = await loadDotenv({
+      cwd: tmpDir,
+      env: { PASSWORD: "s3$cret\\$x", cret: "other" },
+      interpolate: true,
+    });
+
+    expect(env.PASSWORD).toBe("s3$cret\\$x");
+    expect(env.URL).toBe("postgres://u:s3$cret\\$x@db");
+  });
+
   it("supports `${VAR:-default}` (unset or empty)", async () => {
     expect(
       await loadEnv(
